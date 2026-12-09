@@ -126,7 +126,8 @@ header would be `\uFEFFsku` and "unknown".
 **CSV delimiter.** Excel in a Turkish locale writes `;` (the comma is the decimal separator). The delimiter
 is taken from the header line: `;` when it has more semicolons than commas
 (`samples/products-semicolon.csv`). Quoted cells may contain the delimiter and line breaks; the reported
-row number is still the line the row starts on.
+row number is still the line the row starts on. Lines may end with LF, CRLF or a bare CR (old Mac files);
+each counts as one line.
 
 **Formulas are never evaluated.** A formula cell is read from the value Excel stored when it last saved the
 file. A workbook written by a program and never opened in Excel has no such value: that is
