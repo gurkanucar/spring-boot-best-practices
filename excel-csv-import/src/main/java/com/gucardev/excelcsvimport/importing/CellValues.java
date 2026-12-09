@@ -16,6 +16,8 @@ final class CellValues {
     /** {@code 1.234}, {@code 12.345}, {@code 1.234.567}: thousands-grouped or a decimal? Nobody can tell. */
     private static final Pattern GROUPED = Pattern.compile("[1-9]\\d{0,2}(\\.\\d{3})+");
     private static final Pattern PLAIN_NUMBER = Pattern.compile("-?\\d+(\\.\\d+)?");
+    /** A day serial as the reader writes number cells: plain digits, at most 7 before the point (9999-12-31). */
+    private static final Pattern SERIAL = Pattern.compile("\\d{1,7}(\\.\\d+)?");
     private static final Pattern ISO_DATE = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
     /** Day 0 of Excel's 1900 date system, as it really counts from 1900-03-01 on. */
     private static final LocalDate EXCEL_EPOCH = LocalDate.of(1899, 12, 30);
@@ -70,6 +72,10 @@ final class CellValues {
     /** {@code yyyy-MM-dd} as text; in a number cell, an Excel day serial (a time of day is dropped). */
     static Result<LocalDate> date(String text, boolean numericCell) {
         if (numericCell) {
+            if (!SERIAL.matcher(text).matches()) {
+                // checked before parsing: rounding 1E+9999999 would build a 10-million-digit number
+                return Result.error("INVALID_DATE", "Not a date between 1900-03-01 and 9999-12-31");
+            }
             try {
                 long serial = new BigDecimal(text).setScale(0, RoundingMode.FLOOR).longValueExact();
                 if (serial >= FIRST_SERIAL && serial <= LAST_SERIAL) {

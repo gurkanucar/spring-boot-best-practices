@@ -56,6 +56,15 @@ class CsvReadingTest {
         assertThat(source.rows().getFirst().cells().get("name")).isEqualTo("Pen,\nblue");
     }
 
+    /** Old Mac files end lines with a bare CR: still one line each. */
+    @Test
+    void rowNumbersCountCrAndCrLfLineEndsToo() {
+        assertThat(read("sku,name\rA-1,Pen\r\rA-2,Ink\r").rows()).extracting(RowSource.Row::number)
+                .containsExactly(2, 4);
+        assertThat(read("sku,name\r\nA-1,Pen\r\n\r\nA-2,Ink\r\n").rows()).extracting(RowSource.Row::number)
+                .containsExactly(2, 4);
+    }
+
     @Test
     void blankLinesAndRowsOfEmptyCellsAreSkipped() {
         assertThat(read("\n\nsku,name\n\n,\nA-1,Pen\n").rows()).extracting(RowSource.Row::number).containsExactly(6);

@@ -271,8 +271,12 @@ public class ImportFileReader {
         return semicolons > commas ? ';' : ',';
     }
 
+    /** Where lines end: at LF, and at a CR not followed by LF (old Mac files end lines with CR alone). */
     private static int[] newlines(String text) {
-        return java.util.stream.IntStream.range(0, text.length()).filter(i -> text.charAt(i) == '\n').toArray();
+        return java.util.stream.IntStream.range(0, text.length())
+                .filter(i -> text.charAt(i) == '\n'
+                        || text.charAt(i) == '\r' && (i + 1 == text.length() || text.charAt(i + 1) != '\n'))
+                .toArray();
     }
 
     /**

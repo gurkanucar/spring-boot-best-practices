@@ -67,4 +67,12 @@ class CellValuesTest {
     void booleanProblems(String text) {
         assertThat(CellValues.bool(text).code()).isEqualTo("INVALID_BOOLEAN");
     }
+
+    /** A serial is checked for its form before it is parsed: rounding 1E+9999999 would build a 10-million-digit number. */
+    @ParameterizedTest
+    @CsvSource({"1E+9999999", "1E+999999", "4.5E4", "'45292,5'"})
+    void aSerialMustBeAPlainNumber(String text) {
+        org.junit.jupiter.api.Assertions.assertTimeoutPreemptively(java.time.Duration.ofMillis(200),
+                () -> assertThat(CellValues.date(text, true).code()).isEqualTo("INVALID_DATE"));
+    }
 }
