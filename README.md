@@ -22,18 +22,20 @@ they stay here on purpose so they are not forgotten.
 
 | Project | Topic |
 |---|---|
-| [`rest-api-design`](rest-api-design/) | REST API design: resources, status codes, pagination, versioning, ETag, ProblemDetail |
+| [`rest-api-design`](rest-api-design/) | REST API design: resources, status codes, pagination, versioning, ETag, ProblemDetail with error codes and `traceId`, JSON Merge Patch |
 | [`rest-api-integration`](rest-api-integration/) | Calling external APIs with `RestClient`: timeouts, retry, circuit breaker, idempotency |
-| [`validation`](validation/) | Request validation with Jakarta Validation |
+| [`validation`](validation/) | Request validation with Jakarta Validation: groups, cross-field and custom constraints, list elements and map keys, null elements, body size and paging limits |
 | [`jwt-auth-refresh-token-roles`](jwt-auth-refresh-token-roles/) | Stateless JWT auth with Spring Security only: RS256 + JWKS, rotated refresh tokens, roles, OTP (mail/SMS), custom claims |
-| [`swagger-openapi-docs`](swagger-openapi-docs/) | OpenAPI / Swagger documentation |
+| [`swagger-openapi-docs`](swagger-openapi-docs/) | OpenAPI / Swagger documentation: `{data, meta}` responses with `meta.notice`, RFC 9457 errors, error codes documented from one catalogue |
 | [`jackson`](jackson/) | JSON serialization with Jackson |
 | [`er-one-to-one`](er-one-to-one/), [`er-one-to-many`](er-one-to-many/), [`er-many-to-many`](er-many-to-many/) | JPA entity relationships |
 | [`entity-auditing`](entity-auditing/) | Entity auditing and history with Hibernate Envers |
 | [`entity-encryption`](entity-encryption/) | Field-level encryption of JPA entity columns |
 | [`dto-field-masker`](dto-field-masker/) | Masking sensitive fields in DTOs |
-| [`file-operations-io`](file-operations-io/) | Secure file upload / download: Tika magic-byte detection, allow/block lists, size limits, UUID storage, security headers |
+| [`file-operations-io`](file-operations-io/) | Secure file upload / download: Tika magic-byte detection, allow/block lists, size limits (413 instead of a connection reset), UUID storage, security headers |
 | [`file-operations-s3`](file-operations-s3/) | The same on S3 (MinIO): public / private files, presigned upload and download URLs |
+| [`excel-csv-import`](excel-csv-import/) | Importing `.xlsx` / `.csv` safely: strict reading and typing (no guessed numbers or dates), all-or-nothing with a dry run, limits and a zip-bomb guard, UTF-8 only |
+| [`json-rules-engine`](json-rules-engine/) | User-defined JsonLogic rules evaluated safely: compile once / evaluate many, limits against hostile rules (depth, size, step budget), schema checks, batch evaluation, a JMH benchmark behind two switches |
 | [`caching`](caching/) | Spring Cache with Caffeine (local) and Redis (distributed) |
 | [`resillience4j`](resillience4j/) | Retry, circuit breaker, outbound rate limiter, bulkhead, time limiter |
 | [`rate-limiting-bucket4j`](rate-limiting-bucket4j/) | Per-client API rate limiting with Bucket4j token buckets, in memory or shared in Redis |
@@ -46,6 +48,7 @@ they stay here on purpose so they are not forgotten.
 | [`report-generation-light-task-with-scheduler`](report-generation-light-task-with-scheduler/) | Background report + email via a database task table, `@Scheduled` and ShedLock |
 | [`report-generation-light-task-with-jobrunr`](report-generation-light-task-with-jobrunr/) | The same report + email flow with JobRunr OSS |
 | [`request-retrying-jobrunr`](request-retrying-jobrunr/) | Retrying calls to several external APIs as JobRunr jobs: generic outbound requests, per-API retries, idempotency keys, chained steps |
+| [`modular-monolith-lookup`](modular-monolith-lookup/) | Modular monolith with Spring Modulith: enforced module boundaries, a lookup (reference data) module and its consumer, shared vs exclusive row locks on PostgreSQL, an injectable `Clock` |
 
 ---
 
@@ -77,7 +80,9 @@ they stay here on purpose so they are not forgotten.
 - [ ] HTTP methods and status codes
 - [ ] Pagination, sorting, filtering (offset vs cursor / keyset)
 - [ ] API versioning
-- [ ] Error format: `ProblemDetail` (RFC 9457)
+- [ ] Error format: `ProblemDetail` (RFC 9457) with a stable `code` → [demo](rest-api-design/)
+- [ ] Error-code catalogue: one list of codes drives the error responses and the OpenAPI docs → [demo](swagger-openapi-docs/)
+- [ ] Partial updates with JSON Merge Patch (RFC 7396): absent vs `null` → [demo](rest-api-design/)
 - [ ] Conditional requests: ETag, `If-None-Match`, `If-Match`
 - [ ] Long-running operations: `202 Accepted` + status URL / polling → [demo](report-generation-light-task-with-scheduler/)
 - [ ] Idempotency and idempotency keys
@@ -116,6 +121,7 @@ they stay here on purpose so they are not forgotten.
 
 - [ ] SQL fundamentals
 - [ ] Schema design, normalization / denormalization
+- [ ] Reference data / lookup tables: one module owns them, others read them through its API → [demo](modular-monolith-lookup/)
 - [ ] Transactions, ACID
 - [ ] Isolation levels and the anomalies they allow
 - [ ] Indexes and query plans (`EXPLAIN ANALYZE`)
@@ -138,8 +144,8 @@ they stay here on purpose so they are not forgotten.
 
 ### Concurrency in the database
 
-- [ ] Optimistic locking (`@Version`)
-- [ ] Pessimistic locking (`SELECT ... FOR UPDATE`)
+- [ ] Optimistic locking (`@Version`), a conflict answered with 409 → [demo](modular-monolith-lookup/)
+- [ ] Pessimistic locking (`SELECT ... FOR UPDATE`, shared `FOR SHARE`) → [demo](modular-monolith-lookup/)
 - [ ] `FOR UPDATE SKIP LOCKED` for work queues → [demo](report-generation-light-task-with-scheduler/)
 - [ ] Advisory locks
 - [ ] Deadlocks
@@ -247,6 +253,7 @@ they stay here on purpose so they are not forgotten.
 - [ ] File upload / download → [demo](file-operations-io/)
 - [ ] Streaming uploads / downloads
 - [ ] Large CSV / Excel processing (streaming, not loading all into memory)
+- [ ] Excel / CSV import: strict typing, all-or-nothing, dry run, row-level error report, zip-bomb guard, encodings → [demo](excel-csv-import/)
 - [ ] Report generation (PDF / XLSX / CSV) in the background → [scheduler demo](report-generation-light-task-with-scheduler/), [JobRunr demo](report-generation-light-task-with-jobrunr/)
 - [ ] AWS S3 / object storage → [demo](file-operations-s3/)
 - [ ] Presigned URLs (upload and download) → [demo](file-operations-s3/)
@@ -388,7 +395,7 @@ Retries are not automatically safe. Before retrying, think about:
 
 - [ ] Domain exceptions vs technical exceptions
 - [ ] Global exception handling (`@RestControllerAdvice`)
-- [ ] Error codes
+- [ ] Error codes → [catalogue](swagger-openapi-docs/), [in errors](rest-api-design/)
 - [ ] User-safe error messages
 - [ ] Retryable vs non-retryable failures
 - [ ] Partial failure handling
@@ -414,9 +421,10 @@ without leaking sensitive details.
 ### Across instances
 
 - [ ] Optimistic concurrency
+- [ ] Shared vs exclusive row locks: many readers together, a writer alone → [demo](modular-monolith-lookup/)
 - [ ] Distributed locks (database, Redis) and their limits
 - [ ] Leader election concepts
-- [ ] Clock / time issues
+- [ ] Clock / time issues (an injectable `Clock`) → [demo](modular-monolith-lookup/)
 - [ ] Eventual vs strong consistency
 - [ ] CAP theorem
 - [ ] Network partitions, split brain
@@ -435,7 +443,9 @@ In distributed systems, a timeout does **not** necessarily mean the operation fa
 - [ ] Integration tests
 - [ ] End-to-end tests
 - [ ] Contract tests
-- [ ] Testcontainers (real PostgreSQL, Kafka, Redis in tests)
+- [ ] Testcontainers (real PostgreSQL, Kafka, Redis in tests) → [demo](modular-monolith-lookup/)
+- [ ] Testable time: inject a `Clock` instead of calling `now()` → [demo](modular-monolith-lookup/)
+- [ ] Module boundaries verified by a test (Spring Modulith `verify()`) → [demo](modular-monolith-lookup/)
 - [ ] Testing async / background code (Awaitility, no fixed sleeps)
 - [ ] Mocking external services, WireMock
 - [ ] Fixture / test data management
@@ -460,6 +470,7 @@ Test business behavior and important failure modes, not just code coverage.
 - [ ] Streaming instead of loading everything
 - [ ] Batching
 - [ ] Compression
+- [ ] Microbenchmarks with JMH (warmup, forks, why not a timing loop) → [demo](json-rules-engine/)
 
 Useful latency concepts: p50, p95, p99, throughput, saturation.
 
@@ -548,7 +559,7 @@ Useful latency concepts: p50, p95, p99, throughput, saturation.
 ## 19. Architecture & Design
 
 - [ ] Layered architecture
-- [ ] Modular monolith
+- [ ] Modular monolith → [demo](modular-monolith-lookup/)
 - [ ] Microservices
 - [ ] Hexagonal / clean architecture
 - [ ] Domain-driven design: bounded contexts, aggregates, domain events
@@ -556,6 +567,7 @@ Useful latency concepts: p50, p95, p99, throughput, saturation.
 - [ ] Event-driven architecture
 - [ ] Service discovery concepts
 - [ ] Architecture decision records (ADRs)
+- [ ] User-defined business rules (a rules engine such as JsonLogic): compile once, evaluate many, limits on what a rule may cost → [demo](json-rules-engine/)
 
 ### Important architecture question
 
@@ -601,6 +613,8 @@ Before calling a service production-ready, check:
 - [ ] Alerts and dashboards
 - [ ] Timeouts, retries, circuit breakers
 - [ ] Rate limits
+- [ ] Request size limits: JSON body size, multipart limits, `server.tomcat.max-swallow-size` (a 413 instead of a connection reset) → [validation](validation/), [file-operations-io](file-operations-io/)
+- [ ] Limits on user-supplied work: rows of an import, cost of a user-defined rule → [import](excel-csv-import/), [rules](json-rules-engine/)
 - [ ] Security review
 - [ ] Backups (and a tested restore)
 - [ ] Rollback plan
@@ -645,6 +659,10 @@ For every project, ask what happens when:
 - [ ] Disk / memory / CPU becomes saturated
 - [ ] Traffic suddenly increases 10x
 - [ ] A bad deployment reaches production
+- [ ] The same file is imported twice at the same time → [demo](excel-csv-import/)
+- [ ] A schema change runs while other writes to the same data are in flight (reference data whose allowed attributes change mid-update) → [demo](modular-monolith-lookup/)
+- [ ] A client sends a JSON body or an upload bigger than the limit (a 6 MB body to a 1 MB limit) → [validation](validation/), [file-operations-io](file-operations-io/)
+- [ ] A user-defined rule or uploaded file is built to exhaust memory or CPU (deep nesting, zip bomb) → [rules](json-rules-engine/), [import](excel-csv-import/)
 
 ---
 
@@ -735,6 +753,9 @@ Track hands-on experience honestly. Empty cells are fine: they show what is stil
 | RabbitMQ |  |  |  |  |
 | Spring Batch |  |  |  |  |
 | S3 / file handling |  | [file-operations-io](file-operations-io/), [file-operations-s3](file-operations-s3/) |  |  |
+| Excel / CSV import |  | [excel-csv-import](excel-csv-import/) |  |  |
+| Modular monolith |  | [modular-monolith-lookup](modular-monolith-lookup/) |  |  |
+| Rules engine / benchmarks |  | [json-rules-engine](json-rules-engine/) |  |  |
 | Observability (metrics, tracing) |  |  |  |  |
 | Docker |  |  |  |  |
 | Kubernetes |  |  |  |  |
