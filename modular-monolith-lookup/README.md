@@ -123,7 +123,8 @@ test would not start.
 
 **Schema changes** are checked against every item before anything is written. Values of removed
 attributes are dropped; values of an attribute whose type changed to `TEXT` are converted (`35` →
-`"35"`); everything else must already fit. One item that does not fit and nothing changes:
+`"35"`); everything else must already fit. An item whose values come out the same - say the attributes were only
+reordered - is not rewritten, so its `updatedAt` stays. One item that does not fit and nothing changes:
 
 ```json
 {

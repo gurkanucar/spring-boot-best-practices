@@ -231,7 +231,8 @@ public class LookupService {
                 continue;
             }
             String json = LookupJson.write(checked.values());
-            if (!json.equals(item.attributesJson())) {
+            // compared as trees, not text: the same values in a new attribute order are not a change to the item
+            if (!LookupJson.tree(LookupJson.attributes(json)).equals(LookupJson.tree(stored))) {
                 rewritten.put(item, json);
             }
         }

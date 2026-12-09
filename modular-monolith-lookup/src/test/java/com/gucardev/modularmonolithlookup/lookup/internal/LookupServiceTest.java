@@ -151,4 +151,21 @@ class LookupServiceTest {
         assertThat(renamed.createdAt()).isEqualTo(created.createdAt());
         assertThat(renamed.updatedAt()).isEqualTo(created.createdAt().plus(Duration.ofHours(2)));
     }
+
+    /** Reordering attributes changes the lookup (the order is shown), not its items: their values are the same. */
+    @Test
+    void reorderingAttributesLeavesTheItemsAlone() {
+        String code = code("r");
+        AttributeDefinition plate = attribute("plate", AttributeType.NUMBER, false);
+        AttributeDefinition region = attribute("region", AttributeType.TEXT, false);
+        lookups.create(new NewLookup(code, "Cities", null, List.of(plate, region)));
+        ItemView created = items.create(code, new NewItem("izmir", "Izmir", null, 1,
+                json.readTree("{\"plate\": 35, \"region\": \"Aegean\"}")));
+        clock.advance(Duration.ofHours(1));
+
+        LookupView reordered = lookups.update(code, new LookupUpdate("Cities", List.of(region, plate)));
+
+        assertThat(reordered.updatedAt()).isEqualTo(created.updatedAt().plus(Duration.ofHours(1)));
+        assertThat(items.get(code, "izmir").updatedAt()).isEqualTo(created.updatedAt());
+    }
 }
