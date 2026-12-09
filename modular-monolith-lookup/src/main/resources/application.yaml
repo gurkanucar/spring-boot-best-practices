@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: modular-monolith-lookup
+  datasource:
+    url: jdbc:h2:mem:lookups;DB_CLOSE_DELAY=-1
+  jpa:
+    # Off: a REST API should not hold the persistence context open for the whole request.
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+
+lookup:
+  # Creates the "cities" and "districts" lookups at startup so orders can be placed right away.
+  seed-demo-data: true

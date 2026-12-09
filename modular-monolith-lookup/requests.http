@@ -1,0 +1,87 @@
+### Lookups (cities and districts are created at startup)
+GET http://localhost:8080/api/lookups
+
+### Items of a lookup, ordered by sortOrder
+GET http://localhost:8080/api/lookups/cities/items
+
+### Districts of izmir
+GET http://localhost:8080/api/lookups/districts/items?parent=izmir
+
+### Search (case-insensitive label, or exact value)
+GET http://localhost:8080/api/lookups/cities/items?q=IZM
+
+### Create a lookup with an attribute schema
+POST http://localhost:8080/api/lookups
+Content-Type: application/json
+
+{
+  "code": "colors",
+  "name": "Colors",
+  "attributes": [
+    { "name": "hex", "label": "Hex code", "type": "TEXT", "required": true },
+    { "name": "since", "label": "In the catalogue since", "type": "DATE", "required": false }
+  ]
+}
+
+### Create an item
+POST http://localhost:8080/api/lookups/colors/items
+Content-Type: application/json
+
+{ "value": "red", "label": "Red", "sortOrder": 1, "attributes": { "hex": "#ff0000", "since": "2024-01-15" } }
+
+### Attribute errors: wrong type, unknown attribute, missing required one -> 400 with every problem
+POST http://localhost:8080/api/lookups/colors/items
+Content-Type: application/json
+
+{ "value": "blue", "label": "Blue", "attributes": { "since": "15.01.2024", "shade": "dark" } }
+
+### Schema change the items do not fit -> 422 SCHEMA_DOES_NOT_FIT
+PUT http://localhost:8080/api/lookups/cities
+Content-Type: application/json
+
+{
+  "name": "Cities",
+  "attributes": [
+    { "name": "plate", "label": "Plate code", "type": "NUMBER", "required": true },
+    { "name": "region", "label": "Region", "type": "TEXT", "required": true }
+  ]
+}
+
+### Delete a lookup with items -> 409 LOOKUP_NOT_EMPTY
+DELETE http://localhost:8080/api/lookups/cities
+
+### Place an order
+POST http://localhost:8080/api/orders
+Content-Type: application/json
+
+{ "customerName": "Ayse Yilmaz", "city": "izmir", "district": "konak" }
+
+### District of another city -> 400 WRONG_PARENT
+POST http://localhost:8080/api/orders
+Content-Type: application/json
+
+{ "customerName": "Ayse Yilmaz", "city": "izmir", "district": "cankaya" }
+
+### Rename izmir; earlier orders keep "Izmir"
+PUT http://localhost:8080/api/lookups/cities/items/izmir
+Content-Type: application/json
+
+{ "label": "Izmir (Smyrna)", "sortOrder": 3, "attributes": { "plate": 35, "coastal": true } }
+
+### Deactivate izmir; new orders cannot choose it -> 400 INACTIVE
+POST http://localhost:8080/api/lookups/cities/items/izmir/deactivate
+
+### Orders, newest first
+GET http://localhost:8080/api/orders
+
+### (Run last) Schema change that converts: plate becomes TEXT, 35 -> "35"
+PUT http://localhost:8080/api/lookups/cities
+Content-Type: application/json
+
+{
+  "name": "Cities",
+  "attributes": [
+    { "name": "plate", "label": "Plate code", "type": "TEXT", "required": true },
+    { "name": "coastal", "label": "On the coast", "type": "BOOLEAN", "required": false }
+  ]
+}
