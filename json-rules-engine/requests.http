@@ -1,0 +1,62 @@
+### Validate: an unknown field (error) and a number compared with a string (warning)
+POST http://localhost:8080/api/rule-validations
+Content-Type: application/json
+
+{
+  "rule": {"and": [{">=": [{"var": "customer.age"}, "18"]}, {"in": [{"var": "customer.contry"}, ["TR", "DE"]]}]},
+  "schema": {"fields": {"customer.age": "NUMBER", "customer.country": "STRING"}}
+}
+
+### Evaluate: an if chain
+POST http://localhost:8080/api/rule-evaluations
+Content-Type: application/json
+
+{
+  "rule": {"if": [{">=": [{"var": "spent"}, 1000]}, "gold", {">=": [{"var": "spent"}, 100]}, "silver", "bronze"]},
+  "data": {"spent": 250}
+}
+
+### Evaluate: iterating a list in the record
+POST http://localhost:8080/api/rule-evaluations
+Content-Type: application/json
+
+{
+  "rule": {"some": [{"var": "orders"}, {">=": [{"var": "total"}, 250]}]},
+  "data": {"orders": [{"total": 40}, {"total": 300}]}
+}
+
+### Invalid rule: 422 with a JSON Pointer for each error
+POST http://localhost:8080/api/rule-evaluations
+Content-Type: application/json
+
+{
+  "rule": {"and": [{"==": [{"var": "age"}]}, {"between": [1, 2, 3]}]},
+  "data": {}
+}
+
+### Only some operators allowed
+POST http://localhost:8080/api/rule-validations
+Content-Type: application/json
+
+{
+  "rule": {"map": [{"var": "tags"}, {"cat": [{"var": ""}, "!"]}]},
+  "schema": {"fields": {"tags": "ARRAY"}, "allowedOperators": ["var", "==", "and", "or", "in"]}
+}
+
+### Batch: each record on its own
+POST http://localhost:8080/api/rule-evaluations/batch
+Content-Type: application/json
+
+{
+  "rule": {">=": [{"var": "age"}, 18]},
+  "records": [{"age": 30}, {"age": 12}, {}]
+}
+
+### Division by zero is null, not Infinity
+POST http://localhost:8080/api/rule-evaluations
+Content-Type: application/json
+
+{
+  "rule": {"/": [{"var": "a"}, {"var": "b"}]},
+  "data": {"a": 1, "b": 0}
+}

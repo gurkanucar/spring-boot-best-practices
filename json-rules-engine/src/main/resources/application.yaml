@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: json-rules-engine
+
+rules:
+  # characters of the rule's strings, keys and operator names
+  max-rule-length: 100000
+  # operators, arrays and literal values together
+  max-nodes: 2000
+  # nesting of operators, arrays and literal objects; also bounds the evaluator's recursion
+  max-depth: 32
+  # work of one evaluation: operator calls, iterations, the size of what it builds, turns into text or searches, and of the result
+  max-evaluation-steps: 100000
+  # records of one batch request
+  max-batch-size: 1000
