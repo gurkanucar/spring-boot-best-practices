@@ -47,7 +47,8 @@ needs full CRUD; one with its own lifecycle deserves resource status instead.
 | `GET /api/v1/courses` | Paginated, filterable (`status`), sortable list |
 | `GET /api/v1/courses/{id}` | Fetch one; sets `ETag` |
 | `PUT /api/v1/courses/{id}` | Full replace (title/description/capacity only — see below); requires `If-Match` |
-| `PATCH /api/v1/courses/{id}` | Partial update; requires `If-Match` |
+| `PATCH /api/v1/courses/{id}` | Partial update, `application/json` (null = keep); requires `If-Match` |
+| `PATCH /api/v1/courses/{id}` | JSON Merge Patch, `application/merge-patch+json` (null = clear); requires `If-Match` |
 | `DELETE /api/v1/courses/{id}` | Remove (blocked by any enrollment history) |
 | `POST /api/v1/courses/{id}/publish` | Action: `DRAFT` → `PUBLISHED` |
 | `POST /api/v1/courses/{id}/archive` | Action: `PUBLISHED` → `ARCHIVED` |
@@ -60,7 +61,7 @@ needs full CRUD; one with its own lifecycle deserves resource status instead.
 
 ## Error format
 
-Every error is one RFC 9457 `ProblemDetail` with an `errors` array:
+Every error is one RFC 9457 `ProblemDetail` with three extra members:
 
 ```json
 {
@@ -68,12 +69,57 @@ Every error is one RFC 9457 `ProblemDetail` with an `errors` array:
   "status": 409,
   "detail": "Course is not accepting enrollments: status is DRAFT, must be PUBLISHED",
   "instance": "/api/v1/enrollments",
+  "code": "COURSE_NOT_PUBLISHED",
+  "traceId": "3f2c9a4e-6b1d-4c8e-9a51-0d7e2b6f4c11",
   "errors": []
 }
 ```
 
-`errors[]` is populated for field-level Bean Validation failures (`400`) and empty for
-business-rule conflicts and not-found errors, where `detail` alone carries the message.
+- `code` - stable, from the catalogue below. Clients branch on it.
+- `traceId` - the request's id: the `X-Request-Id` the client sent (if it is 1-64 characters of
+  `A-Z a-z 0-9 . _ -`), otherwise a new UUID. `RequestIdFilter` returns it in the
+  `X-Request-Id` header of every response, success or error, and puts it on every log line of
+  the request (`logging.pattern.correlation`). A user reports the id; support finds the log.
+  An unsafe incoming id is replaced, not echoed, so it cannot inject headers or log lines.
+- `errors[]` - one entry per field for validation failures (`400`), empty otherwise.
+
+Errors Spring MVC raises before any controller runs (unknown path, wrong method, wrong
+`Content-Type`, unreadable JSON) get the same members: `handleExceptionInternal` adds a code
+from the status. An unexpected exception is a `500 INTERNAL_ERROR` with a generic `detail`;
+the stack trace goes to the log under the same `traceId`.
+
+## Error codes
+
+`code` is the contract: a client branches on it, not on `detail` (text for people, may change) or
+on the status alone (`409` has seven reasons here). `ErrorCode` is the one place they are
+defined, and `ErrorCodeCatalogTest` fails if this table and the enum drift apart, if a code is
+never referenced by the code that raises errors, or if the code picked for a Spring MVC error
+has a different status than the response.
+
+| Code | Status | When |
+|---|---|---|
+| `VALIDATION_FAILED` | 400 | Bean Validation failed; `errors[]` lists the fields |
+| `MALFORMED_REQUEST` | 400 | The body is missing or not valid JSON, or a value cannot be converted to its type (`?page=abc`, `/courses/abc`, `?status=FOO`, `"capacity": "ten"` in an `application/json` PATCH) |
+| `INVALID_PARAMETER` | 400 | A well-formed value the endpoint does not accept: `page` < 0, `size` outside 1-100, an unknown `sortBy`, a malformed `If-Match` |
+| `STUDENT_NOT_FOUND` | 404 | No student with that id |
+| `COURSE_NOT_FOUND` | 404 | No course with that id |
+| `ENROLLMENT_NOT_FOUND` | 404 | No enrollment with that id |
+| `RESOURCE_NOT_FOUND` | 404 | No endpoint at that path |
+| `METHOD_NOT_ALLOWED` | 405 | The path exists, the method does not |
+| `NOT_ACCEPTABLE` | 406 | The `Accept` header asks for a type the API cannot produce |
+| `CONTENT_TOO_LARGE` | 413 | A multipart upload over `spring.servlet.multipart.max-file-size` |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | The `Content-Type` is not accepted by that endpoint |
+| `EMAIL_TAKEN` | 409 | Another student already has that email |
+| `COURSE_NOT_PUBLISHED` | 409 | Enrolling in a course that is not `PUBLISHED` |
+| `COURSE_FULL` | 409 | Enrolling in a course at capacity |
+| `ALREADY_ENROLLED` | 409 | The student already has an `ACTIVE` enrollment in that course |
+| `ENROLLMENT_NOT_ACTIVE` | 409 | `complete`/`drop` on an enrollment that is not `ACTIVE` |
+| `INVALID_STATUS_TRANSITION` | 409 | `publish` not from `DRAFT`, or `archive` not from `PUBLISHED` |
+| `HAS_ENROLLMENT_HISTORY` | 409 | Deleting a student or course that has enrollments |
+| `PRECONDITION_FAILED` | 412 | `If-Match` does not match the current version |
+| `PRECONDITION_REQUIRED` | 428 | `If-Match` is missing on PUT/PATCH |
+| `INTERNAL_ERROR` | 500 | A bug; the details are in the log under the `traceId`, not in the response |
+| `SERVICE_UNAVAILABLE` | 503 | An async request timed out |
 
 ## Business rules → 409
 
@@ -86,23 +132,51 @@ business-rule conflicts and not-found errors, where `detail` alone carries the m
 
 ## Partial updates with PATCH
 
-Use `Content-Type: application/json` and send only the fields to update:
+Courses accept two kinds of `PATCH`, chosen by `Content-Type`. Both require `If-Match` and
+check the result with the same constraints as `PUT`, so a blank title or a capacity below 1 is
+a `400`.
+
+| Member in the body | `application/json` | `application/merge-patch+json` |
+|---|---|---|
+| absent | keep | keep |
+| `null` | **keep** | **clear** |
+| a value | set | set |
+
+**`application/json`** binds the body to `PatchCourseRequest` / `PatchStudentRequest`. A DTO
+cannot tell an absent member from a `null` one (both arrive as `null`), so `null` has to mean
+"keep" - and there is no way to clear a field except a full `PUT`.
+
+**JSON Merge Patch** ([RFC 7396](https://www.rfc-editor.org/rfc/rfc7396)) is the standard way to
+say "clear this field": `null` removes the value.
 
 ```http
 PATCH /api/v1/courses/1
-Content-Type: application/json
+Content-Type: application/merge-patch+json
 If-Match: "0"
 
-{ "title": "New title" }
+{ "description": null, "capacity": 30 }
 ```
 
-The controller receives a `PatchCourseRequest` or `PatchStudentRequest` DTO. Only
-non-null fields are applied; omitted and explicit null fields keep their current
-value. To clear an optional field such as description or phoneNumber, use PUT with
-that field set to null. The resulting values are validated with the same rules as
-PUT, so a blank title, invalid email, or non-positive capacity returns 400.
+The title stays, the description is cleared, the capacity becomes 30. The controller reads
+the body as a `JsonNode`, and `CourseMergePatch` turns each member into
+`Optional<Optional<T>>`: empty = absent, `Optional.of(Optional.empty())` = `null`, otherwise the
+value. It also reports, as `400 VALIDATION_FAILED` with `errors[]`:
 
-Student status can be patched; Course status still changes via publish/archive.
+| Body | `field` | `code` |
+|---|---|---|
+| not a JSON object (`[]`, `"x"`) | `""` | `Object` |
+| `{"titel": "..."}` | `titel` | `Unknown` |
+| `{"status": "PUBLISHED"}` | `status` | `ReadOnly` (use `/publish`, `/archive`) |
+| `{"capacity": "ten"}` | `capacity` | `Type` (the `application/json` PATCH answers `MALFORMED_REQUEST` instead: Jackson fails before any field-level check) |
+| `{"capacity": null}` | `capacity` | `NotNull` (a course always has a capacity) |
+| `{"title": null}` | `title` | `NotBlank` (from `PUT`'s constraints) |
+
+One trap worth knowing: `member.map(v -> v.orElse(null)).orElse(current)` looks right but
+keeps the old value on `null`, because `Optional.map` turns a `null` result into "absent".
+`CourseMergePatch.merge` spells it out.
+
+Students only take `application/json`; their status can be patched, a course's status changes
+only through `/publish` and `/archive`.
 
 ## Optimistic concurrency (ETag / If-Match)
 

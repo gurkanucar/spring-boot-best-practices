@@ -1,3 +1,8 @@
 spring:
   application:
     name: rest-api-design
+
+logging:
+  pattern:
+    # every log line of a request starts with its X-Request-Id (RequestIdFilter puts it in the MDC)
+    correlation: "[%X{requestId:-}] "

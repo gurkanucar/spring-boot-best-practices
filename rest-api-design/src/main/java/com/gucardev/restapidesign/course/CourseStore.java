@@ -1,5 +1,6 @@
 package com.gucardev.restapidesign.course;
 
+import com.gucardev.restapidesign.error.ErrorCode;
 import com.gucardev.restapidesign.error.ResourceNotFoundException;
 import com.gucardev.restapidesign.error.PreconditionFailedException;
 import java.time.Instant;
@@ -26,7 +27,7 @@ public class CourseStore {
     public Course findByIdOrThrow(Long id) {
         Course course = courses.get(id);
         if (course == null) {
-            throw new ResourceNotFoundException("Course " + id + " not found");
+            throw new ResourceNotFoundException(ErrorCode.COURSE_NOT_FOUND, "Course " + id + " not found");
         }
         return course;
     }
@@ -43,7 +44,7 @@ public class CourseStore {
     public synchronized Course replace(Long id, long expectedVersion, Course updated) {
         Course current = findByIdOrThrow(id);
         if (current.version() != expectedVersion) {
-            throw new PreconditionFailedException("Resource changed concurrently; fetch it again before retrying");
+            throw new PreconditionFailedException(ErrorCode.PRECONDITION_FAILED, "Resource changed concurrently; fetch it again before retrying");
         }
         courses.put(id, updated);
         return updated;

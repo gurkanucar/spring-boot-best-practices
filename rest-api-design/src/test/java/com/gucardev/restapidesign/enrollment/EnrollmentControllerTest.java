@@ -95,7 +95,8 @@ class EnrollmentControllerTest {
         mockMvc.perform(post("/api/v1/enrollments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{ \"studentId\": %d, \"courseId\": %d }".formatted(studentId, courseId)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("COURSE_NOT_PUBLISHED"));
     }
 
     @Test
@@ -107,7 +108,8 @@ class EnrollmentControllerTest {
         mockMvc.perform(post("/api/v1/enrollments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{ \"studentId\": %d, \"courseId\": %d }".formatted(studentId, courseId)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ALREADY_ENROLLED"));
     }
 
     @Test
@@ -120,7 +122,8 @@ class EnrollmentControllerTest {
         mockMvc.perform(post("/api/v1/enrollments")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{ \"studentId\": %d, \"courseId\": %d }".formatted(secondStudent, courseId)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("COURSE_FULL"));
     }
 
     @Test
@@ -134,7 +137,8 @@ class EnrollmentControllerTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"));
 
         mockMvc.perform(post("/api/v1/enrollments/" + enrollmentId + "/complete"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ENROLLMENT_NOT_ACTIVE"));
     }
 
     @Test

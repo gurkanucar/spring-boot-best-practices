@@ -1,5 +1,6 @@
 package com.gucardev.restapidesign.student;
 
+import com.gucardev.restapidesign.error.ErrorCode;
 import com.gucardev.restapidesign.error.ConflictException;
 import com.gucardev.restapidesign.error.ResourceNotFoundException;
 import com.gucardev.restapidesign.error.PreconditionFailedException;
@@ -28,7 +29,7 @@ public class StudentStore {
     public Student findByIdOrThrow(Long id) {
         Student student = students.get(id);
         if (student == null) {
-            throw new ResourceNotFoundException("Student " + id + " not found");
+            throw new ResourceNotFoundException(ErrorCode.STUDENT_NOT_FOUND, "Student " + id + " not found");
         }
         return student;
     }
@@ -45,7 +46,7 @@ public class StudentStore {
     public synchronized Student replace(Long id, long expectedVersion, Student updated) {
         Student current = findByIdOrThrow(id);
         if (current.version() != expectedVersion) {
-            throw new PreconditionFailedException("If-Match does not match the current resource version");
+            throw new PreconditionFailedException(ErrorCode.PRECONDITION_FAILED, "If-Match does not match the current resource version");
         }
         assertEmailAvailable(updated.email(), id);
         students.put(id, updated);
@@ -62,7 +63,7 @@ public class StudentStore {
         boolean taken = students.values().stream()
                 .anyMatch(s -> s.email().equalsIgnoreCase(email) && !s.id().equals(excludingId));
         if (taken) {
-            throw new ConflictException("Email already registered: " + email);
+            throw new ConflictException(ErrorCode.EMAIL_TAKEN, "Email already registered: " + email);
         }
     }
 

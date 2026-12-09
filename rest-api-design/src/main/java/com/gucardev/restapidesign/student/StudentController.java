@@ -8,6 +8,7 @@ import com.gucardev.restapidesign.course.CourseStore;
 import com.gucardev.restapidesign.course.dto.CourseResponse;
 import com.gucardev.restapidesign.enrollment.Enrollment;
 import com.gucardev.restapidesign.enrollment.EnrollmentStore;
+import com.gucardev.restapidesign.error.ErrorCode;
 import com.gucardev.restapidesign.error.PreconditionFailedException;
 import com.gucardev.restapidesign.error.ConflictException;
 import com.gucardev.restapidesign.error.PreconditionRequiredException;
@@ -24,6 +25,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -106,7 +108,8 @@ public class StudentController {
                 .body(StudentResponse.from(saved));
     }
 
-    @PatchMapping("/{id}")
+    /** application/json only: a merge patch body would bind here with null meaning "keep", the opposite of RFC 7396. */
+    @PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<StudentResponse> patch(
             @PathVariable Long id,
             @RequestHeader(value = "If-Match", required = false) String ifMatch,
@@ -136,7 +139,7 @@ public class StudentController {
         synchronized (enrollments) {
             store.findByIdOrThrow(id);
             if (!enrollments.findByStudentId(id).isEmpty()) {
-                throw new ConflictException("Student " + id + " has enrollment history and cannot be deleted");
+                throw new ConflictException(ErrorCode.HAS_ENROLLMENT_HISTORY, "Student " + id + " has enrollment history and cannot be deleted");
             }
             store.deleteById(id);
         }
@@ -159,11 +162,11 @@ public class StudentController {
     private Student requireMatchingVersion(Long id, String ifMatch) {
         Student current = store.findByIdOrThrow(id);
         if (ifMatch == null) {
-            throw new PreconditionRequiredException("If-Match header is required for this operation");
+            throw new PreconditionRequiredException(ErrorCode.PRECONDITION_REQUIRED, "If-Match header is required for this operation");
         }
         long expectedVersion = ETagSupport.parse(ifMatch);
         if (expectedVersion != current.version()) {
-            throw new PreconditionFailedException("If-Match does not match the current resource version");
+            throw new PreconditionFailedException(ErrorCode.PRECONDITION_FAILED, "If-Match does not match the current resource version");
         }
         return current;
     }

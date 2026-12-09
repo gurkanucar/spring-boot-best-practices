@@ -1,5 +1,6 @@
 package com.gucardev.restapidesign.enrollment;
 
+import com.gucardev.restapidesign.error.ErrorCode;
 import com.gucardev.restapidesign.error.ResourceNotFoundException;
 import java.time.Instant;
 import java.util.List;
@@ -25,7 +26,7 @@ public class EnrollmentStore {
     public Enrollment findByIdOrThrow(Long id) {
         Enrollment enrollment = enrollments.get(id);
         if (enrollment == null) {
-            throw new ResourceNotFoundException("Enrollment " + id + " not found");
+            throw new ResourceNotFoundException(ErrorCode.ENROLLMENT_NOT_FOUND, "Enrollment " + id + " not found");
         }
         return enrollment;
     }

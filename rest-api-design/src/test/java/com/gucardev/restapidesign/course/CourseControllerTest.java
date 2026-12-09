@@ -82,7 +82,8 @@ class CourseControllerTest {
                 .andExpect(jsonPath("$.status").value("PUBLISHED"));
 
         mockMvc.perform(post("/api/v1/courses/" + id + "/publish"))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
     }
 
     @Test

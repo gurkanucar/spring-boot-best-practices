@@ -1,5 +1,8 @@
 package com.gucardev.restapidesign.course;
 
+import tools.jackson.databind.JsonNode;
+import org.springframework.http.MediaType;
+import com.gucardev.restapidesign.course.dto.CourseMergePatch;
 import com.gucardev.restapidesign.common.ETagSupport;
 import com.gucardev.restapidesign.common.PageResponse;
 import com.gucardev.restapidesign.common.PageSupport;
@@ -10,6 +13,7 @@ import com.gucardev.restapidesign.course.dto.PatchCourseRequest;
 import com.gucardev.restapidesign.course.dto.UpdateCourseRequest;
 import com.gucardev.restapidesign.enrollment.Enrollment;
 import com.gucardev.restapidesign.enrollment.EnrollmentStore;
+import com.gucardev.restapidesign.error.ErrorCode;
 import com.gucardev.restapidesign.error.ConflictException;
 import com.gucardev.restapidesign.error.PreconditionFailedException;
 import com.gucardev.restapidesign.error.PreconditionRequiredException;
@@ -110,7 +114,8 @@ public class CourseController {
                 .body(CourseResponse.from(saved));
     }
 
-    @PatchMapping("/{id}")
+    /** {@code application/json} partial update: only non-null members are applied, null = keep. */
+    @PatchMapping(path = "/{id}", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<CourseResponse> patch(
             @PathVariable Long id,
             @RequestHeader(value = "If-Match", required = false) String ifMatch,
@@ -121,11 +126,30 @@ public class CourseController {
                 request.title() != null ? request.title() : current.title(),
                 request.description() != null ? request.description() : current.description(),
                 request.capacity() != null ? request.capacity() : current.capacity());
+        return save(current, updated);
+    }
+
+    /**
+     * JSON Merge Patch (RFC 7396): absent member = keep, {@code null} = clear, value = set. The body
+     * is read as a JsonNode because a DTO cannot tell an absent member from a null one.
+     */
+    @PatchMapping(path = "/{id}", consumes = "application/merge-patch+json")
+    public ResponseEntity<CourseResponse> mergePatch(
+            @PathVariable Long id,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
+            @RequestBody(required = false) JsonNode body) {
+
+        Course current = requireMatchingVersion(id, ifMatch);
+        return save(current, CourseMergePatch.from(body).applyTo(current));
+    }
+
+    /** Both PATCH flavours end here: the result is checked with PUT's constraints, then stored. */
+    private ResponseEntity<CourseResponse> save(Course current, UpdateCourseRequest updated) {
         var violations = validator.validate(updated);
         if (!violations.isEmpty()) {
             throw new ConstraintViolationException(violations);
         }
-        Course saved = store.replace(id, current.version(), new Course(current.id(), updated.title(),
+        Course saved = store.replace(current.id(), current.version(), new Course(current.id(), updated.title(),
                 updated.description(), updated.capacity(), current.status(), current.version() + 1, current.createdAt()));
         return ResponseEntity.ok()
                 .eTag(ETagSupport.format(saved.version()))
@@ -138,7 +162,7 @@ public class CourseController {
         synchronized (enrollments) {
             store.findByIdOrThrow(id);
             if (!enrollments.findByCourseId(id).isEmpty()) {
-                throw new ConflictException("Course " + id + " has enrollment history and cannot be deleted");
+                throw new ConflictException(ErrorCode.HAS_ENROLLMENT_HISTORY, "Course " + id + " has enrollment history and cannot be deleted");
             }
             store.deleteById(id);
         }
@@ -148,7 +172,7 @@ public class CourseController {
     public CourseResponse publish(@PathVariable Long id) {
         Course current = store.findByIdOrThrow(id);
         if (current.status() != Course.Status.DRAFT) {
-            throw new ConflictException("Course " + id + " cannot be published: status is " + current.status() + ", must be DRAFT");
+            throw new ConflictException(ErrorCode.INVALID_STATUS_TRANSITION, "Course " + id + " cannot be published: status is " + current.status() + ", must be DRAFT");
         }
         Course updated = new Course(current.id(), current.title(), current.description(),
                 current.capacity(), Course.Status.PUBLISHED, current.version() + 1, current.createdAt());
@@ -159,7 +183,7 @@ public class CourseController {
     public CourseResponse archive(@PathVariable Long id) {
         Course current = store.findByIdOrThrow(id);
         if (current.status() != Course.Status.PUBLISHED) {
-            throw new ConflictException("Course " + id + " cannot be archived: status is " + current.status() + ", must be PUBLISHED");
+            throw new ConflictException(ErrorCode.INVALID_STATUS_TRANSITION, "Course " + id + " cannot be archived: status is " + current.status() + ", must be PUBLISHED");
         }
         Course updated = new Course(current.id(), current.title(), current.description(),
                 current.capacity(), Course.Status.ARCHIVED, current.version() + 1, current.createdAt());
@@ -183,11 +207,11 @@ public class CourseController {
     private Course requireMatchingVersion(Long id, String ifMatch) {
         Course current = store.findByIdOrThrow(id);
         if (ifMatch == null) {
-            throw new PreconditionRequiredException("If-Match header is required for this operation");
+            throw new PreconditionRequiredException(ErrorCode.PRECONDITION_REQUIRED, "If-Match header is required for this operation");
         }
         long expectedVersion = ETagSupport.parse(ifMatch);
         if (expectedVersion != current.version()) {
-            throw new PreconditionFailedException("If-Match does not match the current resource version");
+            throw new PreconditionFailedException(ErrorCode.PRECONDITION_FAILED, "If-Match does not match the current resource version");
         }
         return current;
     }

@@ -84,7 +84,8 @@ class StudentControllerTest {
                                 { "fullName": "Another Jane", "email": "jane@example.com" }
                                 """))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.title").value("Conflict"));
+                .andExpect(jsonPath("$.title").value("Conflict"))
+                .andExpect(jsonPath("$.code").value("EMAIL_TAKEN"));
     }
 
     @Test
@@ -100,7 +101,8 @@ class StudentControllerTest {
     void getByIdReturnsNotFoundForMissingStudent() throws Exception {
         mockMvc.perform(get("/api/v1/students/999999"))
                 .andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.title").value("Not Found"));
+                .andExpect(jsonPath("$.title").value("Not Found"))
+                .andExpect(jsonPath("$.code").value("STUDENT_NOT_FOUND"));
     }
 
     @Test
@@ -134,11 +136,13 @@ class StudentControllerTest {
                 """;
 
         mockMvc.perform(put("/api/v1/students/" + id).contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isPreconditionRequired());
+                .andExpect(status().isPreconditionRequired())
+                .andExpect(jsonPath("$.code").value("PRECONDITION_REQUIRED"));
 
         mockMvc.perform(put("/api/v1/students/" + id).header("If-Match", "\"99\"")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isPreconditionFailed());
+                .andExpect(status().isPreconditionFailed())
+                .andExpect(jsonPath("$.code").value("PRECONDITION_FAILED"));
 
         mockMvc.perform(put("/api/v1/students/" + id).header("If-Match", "\"0\"")
                         .contentType(MediaType.APPLICATION_JSON).content(body))

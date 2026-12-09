@@ -6,6 +6,7 @@ import com.gucardev.restapidesign.course.Course;
 import com.gucardev.restapidesign.course.CourseStore;
 import com.gucardev.restapidesign.enrollment.dto.CreateEnrollmentRequest;
 import com.gucardev.restapidesign.enrollment.dto.EnrollmentResponse;
+import com.gucardev.restapidesign.error.ErrorCode;
 import com.gucardev.restapidesign.error.ConflictException;
 import com.gucardev.restapidesign.error.ResourceNotFoundException;
 import com.gucardev.restapidesign.student.StudentStore;
@@ -51,17 +52,17 @@ public class EnrollmentController {
 
     private EnrollmentResponse createEnrollment(CreateEnrollmentRequest request) {
         if (!students.existsById(request.studentId())) {
-            throw new ResourceNotFoundException("Student " + request.studentId() + " not found");
+            throw new ResourceNotFoundException(ErrorCode.STUDENT_NOT_FOUND, "Student " + request.studentId() + " not found");
         }
         Course course = courses.findByIdOrThrow(request.courseId());
         if (course.status() != Course.Status.PUBLISHED) {
-            throw new ConflictException("Course is not accepting enrollments: status is " + course.status() + ", must be PUBLISHED");
+            throw new ConflictException(ErrorCode.COURSE_NOT_PUBLISHED, "Course is not accepting enrollments: status is " + course.status() + ", must be PUBLISHED");
         }
         if (enrollments.hasActiveEnrollment(request.studentId(), request.courseId())) {
-            throw new ConflictException("Student " + request.studentId() + " is already enrolled in course " + request.courseId());
+            throw new ConflictException(ErrorCode.ALREADY_ENROLLED, "Student " + request.studentId() + " is already enrolled in course " + request.courseId());
         }
         if (enrollments.countActiveByCourse(request.courseId()) >= course.capacity()) {
-            throw new ConflictException("Course " + request.courseId() + " is at capacity");
+            throw new ConflictException(ErrorCode.COURSE_FULL, "Course " + request.courseId() + " is at capacity");
         }
         Enrollment enrollment = enrollments.create(request.studentId(), request.courseId());
         return EnrollmentResponse.from(enrollment);
@@ -113,7 +114,7 @@ public class EnrollmentController {
     private Enrollment requireActive(Long id) {
         Enrollment current = enrollments.findByIdOrThrow(id);
         if (current.status() != Enrollment.Status.ACTIVE) {
-            throw new ConflictException("Enrollment " + id + " is not ACTIVE (currently " + current.status() + ")");
+            throw new ConflictException(ErrorCode.ENROLLMENT_NOT_ACTIVE, "Enrollment " + id + " is not ACTIVE (currently " + current.status() + ")");
         }
         return current;
     }

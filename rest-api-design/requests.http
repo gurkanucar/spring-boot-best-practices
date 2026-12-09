@@ -166,3 +166,22 @@ GET http://localhost:8080/api/v1/students/2
 
 ### 14b.
 GET http://localhost:8080/api/v2/students/2
+
+### JSON Merge Patch — clear the description, set the capacity (absent title is kept)
+# Use whatever ETag GET /courses/1 currently returns.
+PATCH http://localhost:8080/api/v1/courses/1
+Content-Type: application/merge-patch+json
+If-Match: "0"
+
+{ "description": null, "capacity": 30 }
+
+### JSON Merge Patch — null on a required field is a 400 VALIDATION_FAILED
+PATCH http://localhost:8080/api/v1/courses/1
+Content-Type: application/merge-patch+json
+If-Match: "1"
+
+{ "title": null }
+
+### Send your own X-Request-Id; it comes back in the header and as traceId in the problem
+GET http://localhost:8080/api/v1/courses/999999
+X-Request-Id: my-trace-42
