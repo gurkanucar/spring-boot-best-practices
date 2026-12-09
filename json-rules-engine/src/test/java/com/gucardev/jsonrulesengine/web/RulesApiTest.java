@@ -12,7 +12,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-@SpringBootTest(properties = {"rules.max-batch-size=3", "rules.max-evaluation-steps=200"})
+@SpringBootTest(properties = {"rules.max-batch-size=3", "rules.max-evaluation-steps=200", "rules.max-body-size=64KB"})
 @AutoConfigureMockMvc
 class RulesApiTest {
 
@@ -134,5 +134,23 @@ class RulesApiTest {
         post("/api/rule-validations", "{\"rule\": 1, \"schema\": {\"allowedOperators\": [null]}}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+    }
+
+    /** {@code null} is not a rule: the same 400 as a missing one, not an evaluation of null. */
+    @Test
+    void aNullRuleIs400() throws Exception {
+        post("/api/rule-evaluations", "{\"rule\": null, \"data\": {}}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.errors[0].field").value("rule"));
+    }
+
+    /** The body is capped before it is parsed: a batch's record limit alone does not bound memory. */
+    @Test
+    void aBodyOverTheLimitIs413() throws Exception {
+        post("/api/rule-evaluations/batch", "{\"rule\": " + ADULT + ", \"records\": [{\"s\": \""
+                + "x".repeat(100 * 1024) + "\"}]}")
+                .andExpect(status().isContentTooLarge())
+                .andExpect(jsonPath("$.code").value("CONTENT_TOO_LARGE"));
     }
 }

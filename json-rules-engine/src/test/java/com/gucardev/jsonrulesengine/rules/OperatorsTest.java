@@ -27,6 +27,10 @@ class OperatorsTest {
             {"var": ["missing", 26]}                       | {}                            | 26
             {"var": ""}                                    | 5                             | 5
             {"var": "a.b.c"}                               | {"a": 1}                      | null
+            {"var": ["a", 5]}                              | {"a": null}                   | null
+            {"var": ["a.b", 5]}                            | {"a": null}                   | 5
+            {"var": ["xs.0", 7]}                           | {"xs": [null]}                | null
+            {"var": ["xs.5", 7]}                           | {"xs": [1]}                   | 7
             """)
     void var(String rule, String data, String expected) {
         check(rule, data, expected);
@@ -72,6 +76,8 @@ class OperatorsTest {
             {"in": ["b", ["a", "b"]]}                           | {} | true
             {"in": [1, ["1"]]}                                  | {} | false
             {"in": ["x", 5]}                                    | {} | false
+            {"in": ["", ""]}                                    | {} | false
+            {"in": ["", "a"]}                                   | {} | true
             """)
     void logic(String rule, String data, String expected) {
         check(rule, data, expected);
@@ -96,6 +102,12 @@ class OperatorsTest {
             {"cat": ["I love ", "pie", 1.5]}   | {} | "I love pie1.5"
             {"cat": [1, null, [1, 2]]}         | {} | "11,2"
             {"cat": ["a", null]}               | {} | "a"
+            {"cat": [1e21]}                    | {} | "1e+21"
+            {"cat": [-1.23e22]}                | {} | "-1.23e+22"
+            {"cat": [1e20]}                    | {} | "100000000000000000000"
+            {"cat": [1e-7]}                    | {} | "1e-7"
+            {"cat": [1.5e-7]}                  | {} | "1.5e-7"
+            {"cat": [0.000001]}                | {} | "0.000001"
             {"+": [null, 1]}                   | {} | null
             {"+": ["12px", 1]}                 | {} | 13
             {"+": ["", 1]}                     | {} | null

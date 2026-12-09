@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -52,12 +53,12 @@ final class RuleCompiler {
      *                    where the data is the element)
      */
     private Node node(JsonNode json, String path, int depth, boolean checkFields) {
-        if (!count(path)) {
+        if (!count(() -> path)) {
             return new Node.Literal(null);
         }
         boolean call = json.isObject() && json.size() == 1;
         if ((call || json.isArray()) && depth + 1 > limits.maxDepth()) {
-            return tooDeep(path);
+            return tooDeep(() -> path);
         }
         if (json.isArray()) {
             List<Node> elements = new ArrayList<>(json.size());
@@ -76,7 +77,7 @@ final class RuleCompiler {
     private Node call(JsonNode json, String path, int depth, boolean checkFields) {
         Map.Entry<String, JsonNode> entry = json.properties().iterator().next();
         String symbol = entry.getKey();
-        if (!addCharacters(path, symbol.length())) {
+        if (!addCharacters(() -> path, symbol.length())) {
             return new Node.Literal(null);
         }
         Operator operator = Operator.of(symbol);
@@ -106,36 +107,39 @@ final class RuleCompiler {
 
     /**
      * A constant. Objects that are not operator calls are constants too: every value inside them counts as a node,
-     * their text towards the length and their nesting towards the depth - walked with an explicit stack.
+     * their text towards the length and their nesting towards the depth - walked with an explicit stack. Each entry
+     * knows its parent, so a problem's JSON Pointer is built only when there is a problem.
      */
     private Node literal(JsonNode json, String path, int depth) {
-        Deque<JsonNode> todo = new ArrayDeque<>();
-        Deque<Integer> levels = new ArrayDeque<>();
-        todo.push(json);
-        levels.push(depth);
-        boolean first = true;
+        Deque<Entry> todo = new ArrayDeque<>();
+        Entry root = new Entry(json, depth, null, null);
+        todo.push(root);
         while (!todo.isEmpty()) {
-            JsonNode n = todo.pop();
-            int level = levels.pop();
-            if (!first && !count(path)) {
+            Entry e = todo.pop();
+            JsonNode n = e.json();
+            if (e != root && !count(() -> pointer(path, e))) {
                 return new Node.Literal(null);
             }
-            first = false;
-            if (n.isString() && !addCharacters(path, n.stringValue().length())) {
+            if (n.isString() && !addCharacters(() -> pointer(path, e), n.stringValue().length())) {
                 return new Node.Literal(null);
             }
             if (n.isContainer()) {
-                if (level + 1 > limits.maxDepth()) {
-                    return tooDeep(path);
+                if (e.level() + 1 > limits.maxDepth()) {
+                    return tooDeep(() -> pointer(path, e));
                 }
-                for (Map.Entry<String, JsonNode> e : n.properties()) {
-                    if (!addCharacters(path, e.getKey().length())) {
-                        return new Node.Literal(null);
+                if (n.isArray()) {
+                    int i = 0;
+                    for (JsonNode child : n.values()) {
+                        todo.push(new Entry(child, e.level() + 1, e, String.valueOf(i++)));
                     }
-                }
-                for (JsonNode child : n.values()) {
-                    todo.push(child);
-                    levels.push(level + 1);
+                } else {
+                    for (Map.Entry<String, JsonNode> property : n.properties()) {
+                        Entry child = new Entry(property.getValue(), e.level() + 1, e, escape(property.getKey()));
+                        if (!addCharacters(() -> pointer(path, child), property.getKey().length())) {
+                            return new Node.Literal(null);
+                        }
+                        todo.push(child);
+                    }
                 }
             }
         }
@@ -143,33 +147,47 @@ final class RuleCompiler {
         return new Node.Literal(Values.fromJson(json));
     }
 
-    private boolean count(String path) {
+    /** A value inside a constant, with the way back to the constant's root. */
+    private record Entry(JsonNode json, int level, Entry parent, String segment) {
+    }
+
+    private static String pointer(String rootPath, Entry entry) {
+        Deque<String> segments = new ArrayDeque<>();
+        for (Entry e = entry; e.parent() != null; e = e.parent()) {
+            segments.push(e.segment());
+        }
+        StringBuilder pointer = new StringBuilder(rootPath);
+        segments.forEach(segment -> pointer.append('/').append(segment));
+        return pointer.toString();
+    }
+
+    private boolean count(Supplier<String> path) {
         if (++nodes > limits.maxNodes()) {
             if (!tooLarge) {
                 tooLarge = true;
-                error(path, "TOO_LARGE", "The rule has more than " + limits.maxNodes() + " nodes");
+                error(path.get(), "TOO_LARGE", "The rule has more than " + limits.maxNodes() + " nodes");
             }
             return false;
         }
         return true;
     }
 
-    private boolean addCharacters(String path, int length) {
+    private boolean addCharacters(Supplier<String> path, int length) {
         characters += length;
         if (characters > limits.maxRuleLength()) {
             if (!tooLong) {
                 tooLong = true;
-                error(path, "TOO_LONG", "The rule's text is longer than " + limits.maxRuleLength() + " characters");
+                error(path.get(), "TOO_LONG", "The rule's text is longer than " + limits.maxRuleLength() + " characters");
             }
             return false;
         }
         return true;
     }
 
-    private Node tooDeep(String path) {
+    private Node tooDeep(Supplier<String> path) {
         if (!tooDeep) {
             tooDeep = true;
-            error(path, "TOO_DEEP", "The rule is nested deeper than " + limits.maxDepth() + " levels");
+            error(path.get(), "TOO_DEEP", "The rule is nested deeper than " + limits.maxDepth() + " levels");
         }
         return new Node.Literal(null);
     }

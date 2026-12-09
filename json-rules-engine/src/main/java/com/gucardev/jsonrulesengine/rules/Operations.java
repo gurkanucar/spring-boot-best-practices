@@ -15,8 +15,9 @@ final class Operations {
             case VAR -> {
                 Object key = a.isEmpty() ? null : a.getFirst();
                 String path = key == null ? "" : Values.text(key);
+                // the default only for a missing value, as json-logic-js: an explicit null stays null
                 Object value = Node.read(data, path);
-                yield value == null && a.size() > 1 ? a.get(1) : value;
+                yield value != Node.MISSING ? value : a.size() > 1 ? a.get(1) : null;
             }
             case EQ -> Values.looseEquals(a.get(0), a.get(1));
             case NE -> !Values.looseEquals(a.get(0), a.get(1));
@@ -30,6 +31,8 @@ final class Operations {
             case NOT -> !Values.truthy(a.getFirst());
             case TRUTHY -> Values.truthy(a.getFirst());
             case IN -> switch (a.get(1)) {
+                // json-logic-js: an empty haystack is falsy, so nothing is in it
+                case String s when s.isEmpty() -> false;
                 case String s -> {
                     String needle = Values.text(a.get(0));
                     work.charge(s.length() + (long) needle.length());

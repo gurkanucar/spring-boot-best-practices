@@ -126,7 +126,18 @@ sealed interface Node {
         }
     }
 
-    /** Reads a dot path ({@code customer.age}, {@code items.0}) from the data. */
+    /** What {@link #read} returns for a path that is not there (JavaScript's {@code undefined}). */
+    Object MISSING = new Object() {
+        @Override
+        public String toString() {
+            return "undefined";
+        }
+    };
+
+    /**
+     * Reads a dot path ({@code customer.age}, {@code items.0}) from the data: {@link #MISSING} when the path is not
+     * there, {@code null} when it is there and null.
+     */
     static Object read(Object data, String path) {
         if (path.isEmpty()) {
             return data;
@@ -137,18 +148,18 @@ sealed interface Node {
             int dot = path.indexOf('.', start);
             String key = dot < 0 ? path.substring(start) : path.substring(start, dot);
             current = switch (current) {
-                case Map<?, ?> map -> map.get(key);
+                case Map<?, ?> map -> map.containsKey(key) ? map.get(key) : MISSING;
                 case List<?> list -> {
                     try {
                         int index = Integer.parseInt(key);
-                        yield index >= 0 && index < list.size() ? list.get(index) : null;
+                        yield index >= 0 && index < list.size() ? list.get(index) : MISSING;
                     } catch (NumberFormatException e) {
-                        yield null;
+                        yield MISSING;
                     }
                 }
-                case null, default -> null;
+                case null, default -> MISSING;
             };
-            if (current == null || dot < 0) {
+            if (current == MISSING || dot < 0) {
                 return current;
             }
             start = dot + 1;

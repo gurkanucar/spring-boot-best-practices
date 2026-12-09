@@ -1,6 +1,8 @@
 package com.gucardev.jsonrulesengine.web;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonSetter;
+import com.fasterxml.jackson.annotation.Nulls;
 import com.gucardev.jsonrulesengine.rules.FieldType;
 import com.gucardev.jsonrulesengine.rules.RuleProblem;
 import com.gucardev.jsonrulesengine.rules.RuleSchema;
@@ -25,13 +27,15 @@ final class RuleRequests {
         }
     }
 
-    record Validation(@NotNull JsonNode rule, @Valid Schema schema) {
+    // Nulls.SKIP: "rule": null would otherwise arrive as a NullNode, pass @NotNull and be evaluated as the rule null
+
+    record Validation(@JsonSetter(nulls = Nulls.SKIP) @NotNull JsonNode rule, @Valid Schema schema) {
     }
 
-    record Evaluation(@NotNull JsonNode rule, JsonNode data, @Valid Schema schema) {
+    record Evaluation(@JsonSetter(nulls = Nulls.SKIP) @NotNull JsonNode rule, JsonNode data, @Valid Schema schema) {
     }
 
-    record Batch(@NotNull JsonNode rule, @NotNull List<JsonNode> records, @Valid Schema schema) {
+    record Batch(@JsonSetter(nulls = Nulls.SKIP) @NotNull JsonNode rule, @NotNull List<JsonNode> records, @Valid Schema schema) {
     }
 
     record EvaluationResult(JsonNode result, boolean matches, List<RuleProblem> warnings) {

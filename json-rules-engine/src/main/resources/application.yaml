@@ -13,3 +13,5 @@ rules:
   max-evaluation-steps: 100000
   # records of one batch request
   max-batch-size: 1000
+  # request body size (BodySizeFilter); larger bodies get 413 before they are parsed
+  max-body-size: 1MB

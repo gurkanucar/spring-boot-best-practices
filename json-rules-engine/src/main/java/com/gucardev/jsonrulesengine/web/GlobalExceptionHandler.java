@@ -9,7 +9,9 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -52,6 +54,20 @@ class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         String uri = ((ServletWebRequest) request).getRequest().getRequestURI();
         return ResponseEntity.badRequest().body(problem(RulesErrorCode.VALIDATION_FAILED,
                 "The request did not pass validation", errors, uri));
+    }
+
+    /** Unreadable body: 413 when {@link BodySizeFilter} stopped reading it, otherwise 400 MALFORMED_REQUEST. */
+    @Override
+    protected ResponseEntity<Object> handleHttpMessageNotReadable(HttpMessageNotReadableException ex,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+            if (cause instanceof BodySizeFilter.BodyTooLargeException tooLarge) {
+                String uri = ((ServletWebRequest) request).getRequest().getRequestURI();
+                return ResponseEntity.status(HttpStatus.CONTENT_TOO_LARGE).body(problem(
+                        RulesErrorCode.CONTENT_TOO_LARGE, tooLarge.getMessage(), List.of(), uri));
+            }
+        }
+        return super.handleHttpMessageNotReadable(ex, headers, status, request);
     }
 
     @ExceptionHandler(Exception.class)

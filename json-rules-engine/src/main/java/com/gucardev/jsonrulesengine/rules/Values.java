@@ -234,7 +234,16 @@ public final class Values {
         if (d == Math.rint(d) && Math.abs(d) < EXACT) {
             return Long.toString((long) d);
         }
-        return BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();
+        BigDecimal decimal = BigDecimal.valueOf(d).stripTrailingZeros();
+        double magnitude = Math.abs(d);
+        if (magnitude < 1e21 && magnitude >= 1e-6) {
+            return decimal.toPlainString();
+        }
+        // JavaScript switches to exponent form outside [1e-6, 1e21): 1e+21, 1.5e-7
+        String digits = decimal.unscaledValue().abs().toString();
+        int exponent = digits.length() - 1 - decimal.scale();
+        return (d < 0 ? "-" : "") + digits.charAt(0) + (digits.length() > 1 ? "." + digits.substring(1) : "")
+                + "e" + (exponent >= 0 ? "+" : "") + exponent;
     }
 
     /** JSON → value. Recursion is bounded by Jackson's nesting limit (500) for data, by max-depth for rules. */

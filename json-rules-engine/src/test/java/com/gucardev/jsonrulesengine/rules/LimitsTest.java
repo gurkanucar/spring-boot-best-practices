@@ -193,4 +193,13 @@ class LimitsTest {
         assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertThatCode(() -> rule.matches(data))
                 .doesNotThrowAnyException());
     }
+
+    /** Inside a constant object the problem points at the exact value, not at the object. */
+    @Test
+    void problemsInsideAConstantObjectPointAtTheValue() {
+        assertThat(validate(JSON.readTree("{\"==\": [{\"a\": {\"b\": {\"c/d\": {\"e\": 1}}}, \"z\": 0}, 1]}")).errors())
+                .extracting(RuleProblem::path, RuleProblem::code).containsExactly(tuple("/==/0/a/b/c~1d", "TOO_DEEP"));
+        assertThat(validate(JSON.readTree("{\"==\": [{\"z\": 0, \"k\": [1, \"" + "x".repeat(60) + "\"]}, 1]}")).errors())
+                .extracting(RuleProblem::path, RuleProblem::code).containsExactly(tuple("/==/0/k/1", "TOO_LONG"));
+    }
 }

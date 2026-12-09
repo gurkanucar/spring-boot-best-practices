@@ -22,7 +22,7 @@ Spring Boot 4.1, Java 25, Jackson 3. No database. JMH for the benchmark.
 | `POST /api/rule-evaluations` | `{rule, data, schema?}` | `200 {result, matches, warnings[]}`; `422 RULE_INVALID` or `422 EVALUATION_FAILED` |
 | `POST /api/rule-evaluations/batch` | `{rule, records[], schema?}` | `200 {total, matched, failed, results[], warnings[]}`; `422 RULE_INVALID` or `422 BATCH_TOO_LARGE` |
 
-Errors are RFC 9457 problems with a `code`; a rule's problems carry a JSON Pointer into the rule:
+A missing or `null` `rule` is `400 VALIDATION_FAILED`. Errors are RFC 9457 problems with a `code`; a rule's problems carry a JSON Pointer into the rule:
 
 ```json
 {
@@ -61,7 +61,9 @@ same way everywhere - without letting users run code. Values follow JavaScript, 
 | `==` / `!=` | JavaScript loose equality: `1 == "1"`, `0 == false`; `===` / `!==` do not coerce |
 | `<` `<=` `>` `>=` | Two strings compare as text (`"10" < "9"`), anything else as numbers; with three arguments `<` and `<=` mean "between" |
 | `and` / `or` | Return the deciding value, not a boolean (`{"or": [0, "a"]}` is `"a"`); later arguments are not evaluated |
-| Missing data | `{"var": "a.b.c"}` on `{"a": 1}` is `null`; `{"var": ["a", 0]}` gives a default |
+| Missing data | `{"var": "a.b.c"}` on `{"a": 1}` is `null`; `{"var": ["a", 0]}` gives a default - only when `a` is missing, not when it is `null` |
+| Numbers as text | As JavaScript's `String()`: `1` not `1.0`, `1e+21` and `1e-7` outside [10^-6, 10^21) |
+| `in` | Substring of a string or element of a list (`===`); nothing is in `""` |
 | `/` and `%` by zero | `null` (JavaScript's `Infinity` and `NaN` do not exist in JSON) |
 | `+` and `*` | `parseFloat`, as json-logic-js: `{"+": ["12px", 1]}` is `13`, `{"+": [null, 1]}` is `null` (NaN) |
 | `cat` | Joins like `Array.prototype.join`: `{"cat": ["a", null]}` is `"a"` |
@@ -96,6 +98,7 @@ has a limit (`rules.*` in `application.yaml`):
 | `max-depth` | 32 | Nesting: compiling and evaluating are recursive; a rule nested 100 000 levels deep would overflow the stack (`LimitsTest` shows the `StackOverflowError` with the check removed) | `TOO_DEEP` |
 | `max-evaluation-steps` | 100 000 | Work of one evaluation: operator calls, iteration steps, the size of every list and string the rule builds or turns into text, the length of every string `in` searches, and the size of the result. A few nodes can do a lot - `filter` over 40 000 elements, `cat` of a long value with itself | `STEP_LIMIT` for that record |
 | `max-batch-size` | 1 000 | Records per batch request | `422 BATCH_TOO_LARGE` |
+| `max-body-size` | 1 MB | The request body, counted while it is read (`BodySizeFilter`, ported from the `validation` demo): `max-batch-size` is checked only after the body is parsed, so on its own it does not bound memory | `413 CONTENT_TOO_LARGE` |
 
 The depth check comes **before** each descent, and constant objects (`{"a": {"b": ...}}`, not operator calls)
 are measured with an explicit stack, so the check itself cannot overflow. Through the API, JSON nested more
