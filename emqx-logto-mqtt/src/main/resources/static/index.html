@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EMQX + Logto demo</title>
+  <style>
+    body { font: 16px/1.4 system-ui, sans-serif; max-width: 42rem; margin: 2rem auto; padding: 0 1rem; }
+    pre { background: #f4f4f4; padding: .75rem; max-height: 18rem; overflow: auto; }
+    input { padding: .35rem; } button { padding: .35rem .75rem; }
+    .muted { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>EMQX + Logto</h1>
+  <p id="status" class="muted">Not connected.</p>
+  <p><a href="/oauth2/authorization/logto" id="signin">Sign in with Logto</a> — the page then connects to EMQX over WebSocket
+     with your own Logto access token as the MQTT password.</p>
+  <form id="form" hidden>
+    <p>Topic: <code id="own"></code></p>
+    <input id="payload" placeholder="message" size="30"> <button>Publish to your topic</button>
+  </form>
+  <h2>Messages</h2>
+  <pre id="log"></pre>
+
+  <!-- Pinned version + Subresource Integrity: a compromised CDN cannot swap the script. -->
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.16.0/dist/mqtt.min.js"
+          integrity="sha384-9WWboT9UtuPFRlOLq4FygQkcJxzYcpz8SXGkNyCEXM+44n14xzjNlrRKYZwuF/A6" crossorigin="anonymous"></script>
+  <script>
+    const status = document.getElementById('status');
+    const log = document.getElementById('log');
+    const append = (line) => { log.textContent = line + '\n' + log.textContent; };
+
+    async function connect() {
+      // Without a session the server redirects to Logto. redirect:'manual' does not follow it: fetch yields an
+      // "opaqueredirect" response whose ok is false, which means "not signed in", so the sign-in link stays.
+      // 401 means the session's MQTT token has expired.
+      let info;
+      try {
+        const response = await fetch('/mqtt/token', { headers: { Accept: 'application/json' }, redirect: 'manual' });
+        if (response.type === 'opaqueredirect') { return; }
+        if (response.status === 401) { status.textContent = 'Session expired. Sign in again'; return; }
+        if (!response.ok) { status.textContent = `Could not get an MQTT token (HTTP ${response.status})`; return; }
+        info = await response.json();
+      } catch (e) { status.textContent = 'Could not get an MQTT token (network error)'; return; }
+
+      document.getElementById('signin').hidden = true;
+      const own = `users/${info.username}/hello`;
+      document.getElementById('own').textContent = own;
+      document.getElementById('form').hidden = false;
+
+      const client = mqtt.connect(info.url, {
+        username: info.username,      // EMQX checks: username == the token's "sub"
+        password: info.token,         // the Logto access token (JWT) for mqtt://emqx
+        clientId: 'web-' + Math.random().toString(16).slice(2, 10),
+        protocolVersion: 5,
+        reconnectPeriod: 0,
+      });
+      client.on('connect', () => {
+        status.textContent = 'Connected as ' + info.username;
+        client.subscribe(`users/${info.username}/#`, (err, granted) => {
+          if (err || (granted && granted[0] && granted[0].qos >= 128)) append('subscribe denied');
+        });
+      });
+      client.on('message', (topic, payload) => append(topic + ': ' + payload.toString()));
+      // The broker closes the connection when the token expires; there is no refresh, so sign in again.
+      client.on('close', () => {
+        status.textContent = 'Session expired. Sign in again';
+        document.getElementById('form').hidden = true;
+        document.getElementById('signin').hidden = false;
+      });
+      client.on('error', (e) => append('error: ' + e.message));
+
+      document.getElementById('form').addEventListener('submit', (event) => {
+        event.preventDefault();
+        client.publish(own, document.getElementById('payload').value, { qos: 1 });
+      });
+    }
+    connect();
+  </script>
+</body>
+</html>

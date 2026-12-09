@@ -1,0 +1,75 @@
+# EMQX (MQTT broker), Logto (identity provider), PostgreSQL and Mailpit for local development.
+# Not a production setup.
+#
+#   MQTT                : localhost:1884        MQTT over WebSocket : ws://localhost:8084/mqtt
+#   EMQX dashboard      : http://localhost:18083 (admin / public, change on first login)
+#   Logto OIDC endpoint : http://localhost:3011  (issuer: http://localhost:3011/oidc)
+#   Logto admin console : http://localhost:3012
+#   PostgreSQL          : localhost:5437         (Logto's database only)
+#   Mailpit web UI      : http://localhost:8027
+services:
+  mailpit:
+    image: axllent/mailpit
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: 1
+      MP_SMTP_AUTH_ALLOW_INSECURE: 1
+    ports:
+      - "127.0.0.1:1027:1025"
+      - "127.0.0.1:8027:8025"
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5437:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  logto:
+    image: svhd/logto:1.43.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["sh", "-c", "npm run cli db seed -- --swe && npm start"]
+    environment:
+      TRUST_PROXY_HEADER: 1
+      DB_URL: postgres://postgres:postgres@postgres:5432/logto
+      # ENDPOINT + /oidc is the issuer in every token and what EMQX checks (docker/emqx/emqx.conf).
+      ENDPOINT: http://localhost:3011
+      ADMIN_ENDPOINT: http://localhost:3012
+    ports:
+      - "127.0.0.1:3011:3001"
+      - "127.0.0.1:3012:3002"
+    # Healthy once the JWKS (Logto's signing keys) is served; EMQX waits for this, see below.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:3001/oidc/jwks"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 20s
+
+  emqx:
+    image: emqx/emqx:5.8.7
+    # EMQX loads the JWKS once at boot and then only every refresh_interval (300 s, emqx.conf). If
+    # Logto is not up yet, every MQTT login fails for those 5 minutes, so wait for a healthy Logto.
+    depends_on:
+      logto:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:1884:1883"
+      - "127.0.0.1:8084:8083"
+      - "127.0.0.1:18083:18083"
+    volumes:
+      - ./docker/emqx/emqx.conf:/opt/emqx/etc/emqx.conf:ro
+      - emqx-data:/opt/emqx/data
+
+volumes:
+  postgres-data:
+  emqx-data:

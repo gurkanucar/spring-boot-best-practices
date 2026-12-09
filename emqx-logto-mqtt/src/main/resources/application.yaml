@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: emqx-logto-mqtt
+  config:
+    # LOGTO_CLIENT_ID, LOGTO_CLIENT_SECRET, LOGTO_MQTT_SERVICE_CLIENT_ID/SECRET
+    # from a local, git-ignored .env (see .env.example). Environment variables work too.
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:emqx-logto-mqtt/.env[.properties]
+  http:
+    clients:
+      # Applies to the auto-configured RestClient.Builder. The Logto token request runs on the single MQTT
+      # scheduler thread: without timeouts a hanging Logto would stop every reconnect.
+      connect-timeout: 5s
+      read-timeout: 10s
+  security:
+    oauth2:
+      client:
+        registration:
+          # Registration id "logto" is part of the redirect URI: /login/oauth2/code/logto
+          logto:
+            client-name: Logto
+            client-id: ${LOGTO_CLIENT_ID:unset}
+            client-secret: ${LOGTO_CLIENT_SECRET:unset}
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            client-authentication-method: client_secret_basic
+            # mqtt:* are permissions of the MQTT API resource (see MqttTokenController). No
+            # offline_access: the MQTT token is not refreshed, the user signs in again when it expires.
+            scope: [openid, profile, "mqtt:own", "mqtt:telemetry:read", "mqtt:commands:write"]
+        provider:
+          logto:
+            # Explicit endpoints instead of issuer-uri: the application starts without Logto running.
+            authorization-uri: http://localhost:3011/oidc/auth
+            token-uri: http://localhost:3011/oidc/token
+            jwk-set-uri: http://localhost:3011/oidc/jwks
+            user-info-uri: http://localhost:3011/oidc/me
+            user-name-attribute: sub
+
+app:
+  logto:
+    issuer: http://localhost:3011/oidc
+    token-uri: http://localhost:3011/oidc/token
+  api:
+    # The REST API resource in Logto: tokens for /api/** must carry this audience.
+    audience: http://localhost:8103/api
+  mqtt:
+    enabled: true
+    broker-uri: tcp://localhost:1884
+    # The MQTT API resource in Logto; EMQX checks the same audience.
+    resource: mqtt://emqx
+    service-client-id: ${LOGTO_MQTT_SERVICE_CLIENT_ID:unset}
+    service-client-secret: ${LOGTO_MQTT_SERVICE_CLIENT_SECRET:unset}
+    message-buffer-size: 50
+    # Where the browser page connects (EMQX WebSocket listener).
+    websocket-url: ws://localhost:8084/mqtt
+
+server:
+  port: 8103

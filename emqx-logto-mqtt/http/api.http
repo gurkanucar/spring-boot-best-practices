@@ -1,0 +1,194 @@
+### The bearer-token API (/api/**), called by a device, by a backend service and by a person.
+### One token type for all of them: a Logto access token (JWT).
+#
+# Setup once: docker compose up -d, one-time Logto setup and docker/logto/setup.sh (see the README),
+# then start the app (port 8103). In IntelliJ pick the "local" environment and run top to bottom.
+#
+# setup.sh writes http/http-client.private.env.json (git-ignored) with serviceClientId,
+# serviceClientSecret, testerClientId and the OAuth2 block "logto-user" (used by requests 5a and 5b).
+# Running setup.sh again updates those keys and keeps every other key of the file.
+#
+# A device is created with `bash docker/logto/create-device.sh <name>`, which prints client_id and
+# client_secret. Add them to the "local" object of http/http-client.private.env.json, next to the
+# keys setup.sh wrote, as "deviceClientId" and "deviceClientSecret":
+#
+#   "deviceClientId": "...", "deviceClientSecret": "..."
+#
+# setup.sh keeps them when it runs again.
+
+### ================================================================================================
+### A device (ESP32): client credentials, Basic authentication with its client id and secret
+
+### 1. Device token for the REST API
+POST {{logto}}/oidc/token
+Authorization: Basic {{deviceClientId}} {{deviceClientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&resource={{apiResource}}&scope=device telemetry:publish
+
+> {%
+    client.test("token issued", () => client.assert(response.status === 200, response.body));
+    client.test("lives 24 h", () => client.assert(response.body.expires_in === 86400, "expires_in " + response.body.expires_in));
+    client.global.set("deviceToken", response.body.access_token);
+    // Logto only grants the scopes the device role has; a scope it does not grant is dropped silently.
+    client.log("granted scope: " + response.body.scope);
+%}
+
+### 2a. The device endpoint: needs the scope "device" -> 200
+GET {{app}}/api/demo/device-only
+Authorization: Bearer {{deviceToken}}
+
+> {% client.test("200", () => client.assert(response.status === 200)); %}
+
+### 2b. A device may ask for itself (path id == token subject == its client id) -> 200
+GET {{app}}/api/demo/devices/{{deviceClientId}}/own
+Authorization: Bearer {{deviceToken}}
+
+> {% client.test("200", () => client.assert(response.status === 200)); %}
+
+### 2c. ... but not for another device -> 403
+GET {{app}}/api/demo/devices/someone-else/own
+Authorization: Bearer {{deviceToken}}
+
+> {% client.test("403", () => client.assert(response.status === 403)); %}
+
+### 2d. A permission is a scope: telemetry:publish -> 200
+POST {{app}}/api/demo/publish
+Authorization: Bearer {{deviceToken}}
+
+> {% client.test("200", () => client.assert(response.status === 200)); %}
+
+### 2e. A device is not an admin -> 403
+GET {{app}}/api/demo/admin-only
+Authorization: Bearer {{deviceToken}}
+
+> {% client.test("403", () => client.assert(response.status === 403)); %}
+
+### 2f. No token -> 401 (never a redirect to a sign-in page)
+GET {{app}}/api/demo/device-only
+
+> {% client.test("401", () => client.assert(response.status === 401)); %}
+
+### 2g. A device token cannot send commands (the device role has no commands:write scope) -> 403
+# Not to another device, and not even to itself.
+POST {{app}}/api/mqtt/commands/{{deviceClientId}}
+Authorization: Bearer {{deviceToken}}
+Content-Type: application/json
+
+{"payload": "reboot"}
+
+> {% client.test("403", () => client.assert(response.status === 403)); %}
+
+### 3. The same device, a token for MQTT (resource mqtt://emqx, scope mqtt:device)
+# Its "acl" claim lets the device use devices/<client id>/# and nothing else. Use it as the MQTT
+# password, with the client id as MQTT username and client id:
+#
+#   mosquitto_pub -h localhost -p 1884 -V mqttv5 -i <deviceClientId> -u <deviceClientId> \
+#       -P <the access_token below> -t devices/<deviceClientId>/telemetry -m '{"t":21}' -q 1
+#
+# (From a Mosquitto container use -h host.docker.internal.)
+POST {{logto}}/oidc/token
+Authorization: Basic {{deviceClientId}} {{deviceClientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&resource={{mqttResource}}&scope=mqtt:device
+
+> {%
+    client.test("token issued", () => client.assert(response.status === 200, response.body));
+    client.global.set("deviceMqttToken", response.body.access_token);
+%}
+
+
+### ================================================================================================
+### The backend service: the "mqtt-service" application setup.sh created (role mqtt-service)
+
+### 4a. Service token for the REST API
+POST {{logto}}/oidc/token
+Authorization: Basic {{serviceClientId}} {{serviceClientSecret}}
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&resource={{apiResource}}&scope=telemetry:read commands:write
+
+> {%
+    client.test("token issued", () => client.assert(response.status === 200, response.body));
+    client.global.set("serviceToken", response.body.access_token);
+%}
+
+### 4b. The telemetry the application's own MQTT connection received (empty until a device publishes)
+GET {{app}}/api/mqtt/messages
+Authorization: Bearer {{serviceToken}}
+
+> {% client.test("200", () => client.assert(response.status === 200)); %}
+
+### 4c. Online / offline status of the devices, as they announced it
+GET {{app}}/api/mqtt/devices/status
+Authorization: Bearer {{serviceToken}}
+
+> {% client.test("200", () => client.assert(response.status === 200)); %}
+
+### 4d. Send a command to a device: published to devices/<id>/commands -> 202
+# 503 instead of 202 means the application's own MQTT connection is down (EMQX not reachable, or
+# the app was started with app.mqtt.enabled=false); start EMQX and try again.
+POST {{app}}/api/mqtt/commands/{{deviceClientId}}
+Authorization: Bearer {{serviceToken}}
+Content-Type: application/json
+
+{"payload": "reboot"}
+
+> {% client.test("202", () => client.assert(response.status === 202, "status " + response.status)); %}
+
+### 4e. A service is not an admin -> 403
+GET {{app}}/api/demo/admin-only
+Authorization: Bearer {{serviceToken}}
+
+> {% client.test("403", () => client.assert(response.status === 403)); %}
+
+
+### ================================================================================================
+### A person: authorization code + PKCE with the public "api-tester" application (no secret)
+#
+# Prerequisites for 5a and 5b:
+#  - docker/logto/setup.sh has run: it writes the OAuth2 block "logto-user" into
+#    http/http-client.private.env.json (Auth URL / Token URL at Logto, Client ID = api-tester, PKCE,
+#    redirect URL http://localhost:12345/callback, "resource" = the REST API sent with every request,
+#    scope openid profile telemetry:read telemetry:publish commands:write);
+#  - the IntelliJ HTTP Client (2024.1 or later) with the "local" environment selected, and port 12345
+#    free on this machine: on the first request IntelliJ opens Logto's sign-in page and Logto sends
+#    the browser back to http://localhost:12345/callback;
+#  - a user to sign in as: sign up on Logto's page (the code arrives in Mailpit,
+#    http://localhost:8027). A new user has the role "user".
+#
+# Logto only grants the scopes the user's roles allow: "user" has no REST scope at all, "admin" gets
+# telemetry:read, telemetry:publish and commands:write. Make yourself an admin with
+#   LOGTO_ADMIN_EMAIL=you@example.com bash docker/logto/setup.sh
+# and sign in again (clear the cached token in IntelliJ's Auth tool window), so that the next token
+# carries the role.
+#
+# Postman instead: Authorization -> OAuth 2.0 -> Get New Access Token
+#   Grant type              Authorization Code (With PKCE)
+#   Callback URL            https://oauth.pstmn.io/v1/callback  ("Authorize using browser")
+#   Auth URL / Token URL    {{logto}}/oidc/auth  /  {{logto}}/oidc/token
+#   Client ID               testerClientId from http-client.private.env.json; Client Secret empty
+#   Scope                   openid profile telemetry:read telemetry:publish commands:write
+#   Advanced -> Resource    {{apiResource}}  (in the auth AND the token request)
+# Without the resource Logto issues an opaque token for its own userinfo endpoint, which /api/**
+# answers with 401.
+
+### 5a. Admin only: 200 for a user with the role "admin", 403 for a plain user
+# Run it as an admin user and as a plain user (sign in again as the other one) and read the status.
+GET {{app}}/api/demo/admin-only
+Authorization: Bearer {{$auth.token("logto-user")}}
+
+> {%
+    client.test("200 for an admin, 403 for a plain user", () =>
+        client.assert(response.status === 200 || response.status === 403, "status " + response.status));
+%}
+
+### 5b. The telemetry buffer: an admin (or the scope telemetry:read) -> 200; a plain user -> 403
+GET {{app}}/api/mqtt/messages
+Authorization: Bearer {{$auth.token("logto-user")}}
+
+> {%
+    client.test("200 for an admin, 403 for a plain user", () =>
+        client.assert(response.status === 200 || response.status === 403, "status " + response.status));
+%}
