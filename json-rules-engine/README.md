@@ -191,9 +191,12 @@ One run on a laptop (average time per operation; the shape matters, not the numb
 
 | | ELIGIBILITY | DISCOUNT_TIERS | ORDER_HISTORY |
 |---|---|---|---|
-| `compileOnly` | 1.2 µs | 1.0 µs | 0.7 µs |
-| `evaluateCompiled` | 0.8 µs | 0.7 µs | 0.7 µs |
-| `compileAndEvaluate` | 2.2 µs | 2.0 µs | 1.6 µs |
+| `compileOnly` | 1.3 µs | 1.2 µs | 0.7 µs |
+| `evaluateCompiled` | 0.8 µs | 0.7 µs | 0.8 µs |
+| `compileAndEvaluate` | 2.3 µs | 2.1 µs | 1.7 µs |
+
+With 3 measurement iterations the error bars are wide (up to ± the score itself on a busy laptop); for numbers
+to compare, raise `@Measurement` and `@Fork` in `RulesBenchmark`.
 
 Compiling costs about as much as evaluating, or more, so compiling for every record roughly doubles the cost
 per record or worse. `evaluateCompiled` includes converting the record from a Jackson tree into plain values;
