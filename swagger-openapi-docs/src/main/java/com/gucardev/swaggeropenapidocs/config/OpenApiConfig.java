@@ -1,5 +1,7 @@
 package com.gucardev.swaggeropenapidocs.config;
 
+import com.gucardev.swaggeropenapidocs.error.ProblemResponse;
+import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.ExternalDocumentation;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -10,12 +12,21 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 import io.swagger.v3.oas.models.servers.Server;
 import io.swagger.v3.oas.models.tags.Tag;
 import java.util.List;
+import org.springdoc.core.customizers.OpenApiCustomizer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
 public class OpenApiConfig {
+
+    // ProblemResponse is not returned by any controller method, so springdoc would not find it;
+    // the error responses written by ErrorResponsesCustomizer refer to it.
+    @Bean
+    OpenApiCustomizer problemSchema() {
+        return openApi -> ModelConverters.getInstance().readAll(ProblemResponse.class)
+                .forEach((name, schema) -> openApi.getComponents().addSchemas(name, schema));
+    }
 
     @Bean
     OpenAPI openApi(
@@ -30,6 +41,13 @@ public class OpenApiConfig {
                                 Reference catalog of springdoc-openapi / Swagger annotations: per-field \
                                 @Schema examples, named request-body @ExampleObject variants, documented \
                                 response codes, and a security scheme that is documented but not enforced.
+                                ### Conventions
+                                - **Success** bodies are `{"data": ..., "meta": ...}`; `meta` (pagination) only on lists. \
+                                Pages start at 1.
+                                - **Errors** are RFC 9457 problems (`application/problem+json`) with a stable `code`, a \
+                                `traceId` and, for invalid fields, `errors[]`. Rely on `code` (or `type`), not on texts.
+                                - Send `X-Request-Id` to choose the request id (1-64 of `A-Z a-z 0-9 . _ -`); it comes back \
+                                in the response header and as `traceId`.
 
                                 ### Authentication
                                 No endpoint here actually requires it, but a protected API would expect:

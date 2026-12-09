@@ -2,6 +2,8 @@ package com.gucardev.swaggeropenapidocs.product.controller;
 
 import com.gucardev.swaggeropenapidocs.api.ApiResult;
 import com.gucardev.swaggeropenapidocs.api.ApiResultFactory;
+import com.gucardev.swaggeropenapidocs.error.ApiErrorCodes;
+import com.gucardev.swaggeropenapidocs.error.ErrorCode;
 import com.gucardev.swaggeropenapidocs.product.dto.ProductPageRequest;
 import com.gucardev.swaggeropenapidocs.product.dto.ProductRequest;
 import com.gucardev.swaggeropenapidocs.product.dto.ProductResponse;
@@ -13,7 +15,6 @@ import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.ExampleObject;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
-import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -51,9 +52,10 @@ public class ProductController {
                     + "springdoc flattens its fields into separate page/size query parameters "
                     + "instead of documenting one nested object parameter.")
     @ApiResponse(responseCode = "200", description = "A page of products")
+    @ApiErrorCodes(ErrorCode.VALIDATION_FAILED)
     @GetMapping
     public ApiResult<List<ProductResponse>> list(
-            @ParameterObject ProductPageRequest query,
+            @Valid @ParameterObject ProductPageRequest query,
             // @Parameter(hidden = true): still accepted on the wire, but intentionally left
             // out of the generated doc - internal service-to-service callers use it, public
             // API consumers are not meant to know it exists.
@@ -82,7 +84,7 @@ public class ProductController {
             summary = "Fail on purpose",
             description = "Always throws, so the documented 500 response has real behavior "
                     + "behind it instead of being declared with nothing to back it up.")
-    @ApiResponse(responseCode = "500", description = "Always; this is the point of the endpoint")
+    @ApiResponse(responseCode = "200", description = "Never returned; the call always fails with 500")
     @GetMapping("/exception")
     public void simulateException() {
         productService.simulateException();
@@ -90,13 +92,10 @@ public class ProductController {
 
     @Operation(
             summary = "Get one product by id",
-            description = "A missing id returns 404 through the ApiResult envelope. A "
+            description = "A missing id returns a 404 PRODUCT_NOT_FOUND problem. A "
                     + "non-numeric id is a 400 from Spring's path-variable conversion.")
-    @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "The product"),
-        @ApiResponse(responseCode = "400", description = "Id is not a number"),
-        @ApiResponse(responseCode = "404", description = "No product with that id")
-    })
+    @ApiResponse(responseCode = "200", description = "The product")
+    @ApiErrorCodes(ErrorCode.PRODUCT_NOT_FOUND)
     @GetMapping("/{id}")
     public ApiResult<ProductResponse> get(
             @Parameter(description = "Product id as returned by the list endpoint", example = "1")
@@ -110,11 +109,8 @@ public class ProductController {
             description = "Request body documented with two named examples - a valid payload "
                     + "and one that fails validation - both replayed against this exact endpoint "
                     + "by OpenApiDocsTest.")
-    @ApiResponses({
-        @ApiResponse(responseCode = "201", description = "Created"),
-        @ApiResponse(responseCode = "400", description = "Validation failed"),
-        @ApiResponse(responseCode = "409", description = "That SKU already exists")
-    })
+    @ApiResponse(responseCode = "201", description = "Created")
+    @ApiErrorCodes({ErrorCode.VALIDATION_FAILED, ErrorCode.SKU_TAKEN})
     @io.swagger.v3.oas.annotations.parameters.RequestBody(
             required = true,
             content =
@@ -135,7 +131,7 @@ public class ProductController {
                                                 }"""),
                                 @ExampleObject(
                                         name = "invalid",
-                                        summary = "Fails validation, returns 400",
+                                        summary = "Fails validation, returns 422",
                                         value =
                                                 """
                                                 {
@@ -148,7 +144,8 @@ public class ProductController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ApiResult<ProductResponse> create(@Valid @RequestBody ProductRequest request) {
-        return results.ok(productService.create(request), "Product created");
+        ProductService.Created created = productService.create(request);
+        return results.ok(created.product(), created.notice());
     }
 
     // @Hidden removes the whole operation from /v3/api-docs and Swagger UI - unlike the
@@ -159,8 +156,8 @@ public class ProductController {
             summary = "Reset the in-memory catalog",
             description = "Test/demo utility, not part of the public API surface.")
     @PostMapping("/internal/reset")
-    public ApiResult<Void> reset() {
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void reset() {
         productService.reset();
-        return results.ok(null, "Catalog reset");
     }
 }
