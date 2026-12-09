@@ -21,3 +21,7 @@ spring:
     basename: messages
     encoding: UTF-8
     fallback-to-system-locale: false
+
+app:
+  # Cap on request bodies other than multipart uploads (BodySizeFilter); larger bodies get 413.
+  max-body-size: 1MB

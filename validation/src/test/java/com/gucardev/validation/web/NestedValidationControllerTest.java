@@ -4,6 +4,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.gucardev.validation.config.JacksonConfig;
 import com.gucardev.validation.config.LocaleConfig;
 import com.gucardev.validation.error.ProblemDetailFactory;
 import org.junit.jupiter.api.Test;
@@ -14,7 +15,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(NestedValidationController.class)
-@Import({LocaleConfig.class, ProblemDetailFactory.class})
+@Import({LocaleConfig.class, ProblemDetailFactory.class, JacksonConfig.class})
 class NestedValidationControllerTest {
 
     @Autowired
@@ -103,5 +104,48 @@ class NestedValidationControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors.length()").value(1))
                 .andExpect(jsonPath("$.errors[0].field").value("requests[1].fullName"));
+    }
+
+    // Jackson refuses a null element (JacksonConfig), so it never reaches the code as a silent null.
+    @Test
+    void nullListElementIsAFieldError() throws Exception {
+        mockMvc.perform(post("/api/nested/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Ayse Yilmaz",
+                                  "address": { "city": "Ankara", "district": "Cankaya", "postalCode": "06500" },
+                                  "contacts": [ { "type": "EMAIL", "value": "ayse@example.com" }, null ]
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors.length()").value(1))
+                .andExpect(jsonPath("$.errors[0].field").value("contacts[1]"))
+                .andExpect(jsonPath("$.errors[0].code").value("NotNull"));
+    }
+
+    @Test
+    void nullListItselfStillReachesBeanValidation() throws Exception {
+        mockMvc.perform(post("/api/nested/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "fullName": "Ayse Yilmaz",
+                                  "address": { "city": "Ankara", "district": "Cankaya", "postalCode": "06500" },
+                                  "contacts": null
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[?(@.field == 'contacts')].code").value("NotEmpty"));
+    }
+
+    @Test
+    void nullElementOfTopLevelArray() throws Exception {
+        mockMvc.perform(post("/api/nested/users/bulk")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[null]"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errors[0].field").value("[0]"))
+                .andExpect(jsonPath("$.errors[0].code").value("NotNull"));
     }
 }

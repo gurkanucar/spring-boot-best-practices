@@ -64,4 +64,13 @@ class ValidationMessageResolutionTest {
         assertThat(localeResolver.resolveLocale(new MockHttpServletRequest()))
                 .isEqualTo(Locale.forLanguageTag("tr"));
     }
+
+    // MessageFormat would print 1024 as "1.024" in Turkish - which reads as about one kilobyte.
+    @Test
+    void bodyLimitIsPrintedWithoutGroupingSeparators() {
+        for (Locale locale : new Locale[] {Locale.forLanguageTag("tr"), Locale.ENGLISH}) {
+            assertThat(applicationContext.getMessage("error.payload-too-large.detail", new Object[] {1024L}, locale))
+                    .contains("1024 KB");
+        }
+    }
 }

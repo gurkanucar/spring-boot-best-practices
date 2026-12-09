@@ -1,6 +1,7 @@
 package com.gucardev.validation.web;
 
 import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -18,6 +19,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/params/users")
 public class ParamValidationController {
+
+    /**
+     * Paging parameters with both bounds. {@code @Max} on size stops "give me everything" requests;
+     * {@code @Max} on page keeps {@code (page - 1) * size} far from overflow.
+     */
+    @GetMapping
+    public Map<String, Object> list(
+            @RequestParam(defaultValue = "1")
+            @Min(value = 1, message = "{validation.param.page.range}")
+            @Max(value = 100_000, message = "{validation.param.page.range}") int page,
+            @RequestParam(defaultValue = "20")
+            @Min(value = 1, message = "{validation.param.size.range}")
+            @Max(value = 100, message = "{validation.param.size.range}") int size) {
+        return Map.of("page", page, "size", size, "offset", (long) (page - 1) * size);
+    }
 
     @GetMapping("/{id}")
     public Map<String, Object> findById(

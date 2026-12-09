@@ -33,6 +33,8 @@ and the `users_age_check` CHECK constraint.
 | `GET /api/params/users/search?email=` | `@RequestParam @Email` | `HandlerMethodValidationException` | 400 |
 | `POST /api/nested/users` | Nested `@Valid` + `List<@Valid ...>` | `MethodArgumentNotValidException` | 400 |
 | `POST /api/nested/users/bulk` | Validating every element of a collection | `MethodArgumentNotValidException` | 400 |
+| `POST /api/containers/users/preferences` | Constraints on list elements and map keys/values (`List<@NotBlank String>`) | `MethodArgumentNotValidException` | 400 |
+| `GET /api/params/users?page=&size=` | Paging parameters with both bounds (`@Min(1) @Max(100) size`) | `HandlerMethodValidationException` | 400 |
 | `POST /api/users` | Real persistence + `@UniqueEmail` | `MethodArgumentNotValidException` | 201 / 400 |
 | `POST /api/users/unsafe` | No application-layer guards (neither `@UniqueEmail` nor `@Min(18)`); DB constraints kick in | `DataIntegrityViolationException` | 201 / 409 |
 | `GET /api/users/{id}` | Service-layer `@Validated` + business rule | `ConstraintViolationException`, `UserNotFoundException` | 200 / 400 / 404 |
@@ -149,6 +151,113 @@ All three mappings are proven by tests (not assumed):
 | `uk_user_tckn` | A second registration to `/api/users/unsafe` with the same national ID number | Bu T.C. kimlik numarasi zaten kayitli |
 | `users_age_check` | Registering with `age: 15` at `/api/users/unsafe` | Yas en az 18 olmalidir |
 
+## Request body size limit
+
+`spring.servlet.multipart.max-request-size` only covers multipart uploads. A JSON body has no
+limit by default: a client can send 500 MB to `POST /api/basic/users` and Jackson will try to
+read all of it. `BodySizeFilter` caps request bodies read by the application (JSON, text) at
+`app.max-body-size` (1 MB here) and the client gets a `413`:
+
+```json
+{ "status": 413, "title": "Request Too Large", "detail": "The request body exceeds the 1024 KB limit", "errors": [] }
+```
+
+- A request that says `Content-Length: 2000000` is refused before a byte is read.
+- A request without `Content-Length` (chunked) is counted as it is read and stopped one byte
+  past the limit, so leaving the header out does not get around the cap.
+- Multipart requests are left alone; they keep their own limits.
+- Form bodies (`application/x-www-form-urlencoded`) are read by Tomcat or by Spring's
+  `FormContentFilter`, outside the controller advice; they have Tomcat's `max-http-form-post-size`.
+- For a very large body (far past Tomcat's `max-swallow-size`, 2 MB by default) Tomcat may close
+  the connection after the `413` instead of reading the rest, so the client can see a reset
+  rather than the response.
+
+The filter throws while Jackson is reading, so the error arrives as
+`HttpMessageNotReadableException`; `GlobalExceptionHandler` finds `BodyTooLargeException` in
+its cause chain and answers `413` instead of the usual "malformed" `400`.
+
+## `null` inside lists
+
+`List<@Valid ContactRequest> contacts` validates every contact, but a `null` element has
+nothing to cascade into: `"contacts": [{...}, null]` passes validation and the code later
+meets a `null`. `JacksonConfig` tells Jackson to refuse null elements of lists and maps
+(`withContentNulls(Nulls.FAIL)`), and the handler reports it like any other field error:
+
+```json
+{ "field": "contacts[1]", "code": "NotNull", "message": "List and map elements must not be null" }
+```
+
+A `null` list itself is not affected: `"contacts": null` still reaches Bean Validation and
+gets `@NotEmpty`'s message. A `null` element of a top-level array (`POST .../bulk` with
+`[null]`) gets the field `[0]`, and a `null` map value (`"channels": {"work": null}`) gets
+`channels[work]` - so a `@NotNull` on a map's value type would never run, and
+`PreferencesRequest` does not have one.
+
+The setting applies to every request body the app reads: a `Map<String, Object>` or
+`List<Object>` body can no longer carry `null` values either. Read a `JsonNode` where `null`
+is meaningful.
+
+## Constraints on list elements and map keys/values
+
+Constraints can sit on type arguments (`PreferencesRequest`):
+
+```java
+@NotNull @Size(max = 10)
+List<@NotBlank @Size(max = 30) String> tags,
+
+@NotNull @Size(max = 5)
+Map<@NotBlank @Size(max = 40) String, @NotNull ContactType> channels
+```
+
+`@Size` on the list limits how many tags there are; the annotations inside `<...>` check each
+tag. Error paths:
+
+| Input | `field` | `code` |
+|---|---|---|
+| `"tags": ["ok", ""]` | `tags[1]` | `NotBlank` |
+| 31-character tag at index 2 | `tags[2]` | `Size` |
+| 11 tags | `tags` | `Size` |
+| `"channels": {"": "EMAIL"}` | `channels[]` | `NotBlank` |
+
+A map key error has no key in the path (`channels[]`), since the key is what is wrong; the bad
+key is in `rejectedValue`. An unknown enum value (`"FAX"`) never reaches validation: Jackson
+cannot read it, so it is a malformed `400`.
+
+## Caps on paging parameters
+
+`GET /api/params/users` has both bounds on both parameters:
+
+```java
+@RequestParam(defaultValue = "1")  @Min(1) @Max(100_000) int page,
+@RequestParam(defaultValue = "20") @Min(1) @Max(100)     int size
+```
+
+Without `@Max` on `size`, `size=1000000` asks the server to load everything. Without `@Max`
+on `page`, `page=2147483647` makes `(page - 1) * size` overflow when it is computed as an `int`,
+and the offset turns negative. This endpoint computes it as a `long`, but the cap rejects such
+a page before any arithmetic. The out-of-range value is a `400` instead of a silent clamp, so the client learns its
+request was wrong.
+
+## Annotations vs. a checker
+
+Annotations are the right tool for rules about one request: a field is required, a string has
+a format, a list has at most 10 items. They run before the controller and fail the request
+with `400`.
+
+Some rules do not fit:
+
+- **The answer is the result, not an error.** A "check this form" endpoint wants to return
+  `200` with `valid: false` and every problem listed, while the user is still editing. A
+  failing annotation would turn that into a `400`.
+- **The rule needs other data.** "The end date must be before the survey's close date" needs the
+  survey from the database. A constraint validator can inject a repository (`@UniqueEmail`
+  does), but it hides a query inside validation and cannot share what it loaded.
+- **The rules depend on each other or on configuration** (rules stored in the database, per
+  tenant).
+
+For those, write a plain service-side checker that returns a list of problems, and call it from
+the service. Keep the annotations for the per-field rules; the checker handles the rest.
+
 ## Deliberate simplifications
 
 These are intentional; a real product would do them differently:
@@ -180,3 +289,7 @@ These are intentional; a real product would do them differently:
 - Controllers: `@WebMvcTest` + MockMvc, error format and HTTP status
 - Database constraints: `@DataJpaTest`
 - Service + full flow: `@SpringBootTest`
+- Body size limit: `@SpringBootTest(RANDOM_PORT)` over real HTTP, since MockMvc always knows the
+  body length and cannot send a chunked body
+
+86 tests in total.
