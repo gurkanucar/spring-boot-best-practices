@@ -1,0 +1,90 @@
+### Dry run: what would be created / updated, nothing is saved
+POST http://localhost:8080/api/products/imports?dryRun=true
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="products.csv"
+Content-Type: text/csv
+
+< ./samples/products.csv
+--boundary--
+
+### Import (run it twice: the second time every row is "unchanged")
+POST http://localhost:8080/api/products/imports
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="products.csv"
+Content-Type: text/csv
+
+< ./samples/products.csv
+--boundary--
+
+### Excel's Turkish-locale CSV: ";" delimiter, BOM, quoted cell with a comma
+POST http://localhost:8080/api/products/imports
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="products-semicolon.csv"
+Content-Type: text/csv
+
+< ./samples/products-semicolon.csv
+--boundary--
+
+### Only sku and price: every other value is kept
+POST http://localhost:8080/api/products/imports
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="prices-only.csv"
+Content-Type: text/csv
+
+< ./samples/prices-only.csv
+--boundary--
+
+### Errors: 422 with every problem by row and field, nothing saved
+POST http://localhost:8080/api/products/imports
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="products-with-errors.csv"
+Content-Type: text/csv
+
+< ./samples/products-with-errors.csv
+--boundary--
+
+### The same file as a dry run: 200, the same errors in the report
+POST http://localhost:8080/api/products/imports?dryRun=true
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="products-with-errors.csv"
+Content-Type: text/csv
+
+< ./samples/products-with-errors.csv
+--boundary--
+
+### Windows-1254 CSV: 415 NOT_UTF8 with a hint
+POST http://localhost:8080/api/products/imports
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="products-windows-1254.csv"
+Content-Type: text/csv
+
+< ./samples/products-windows-1254.csv
+--boundary--
+
+### Not an import file: 415 UNSUPPORTED_FILE
+POST http://localhost:8080/api/products/imports
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="notes.txt"
+Content-Type: text/plain
+
+sku,name,price
+--boundary--
+
+### The products
+GET http://localhost:8080/api/products

@@ -1,0 +1,4 @@
+sku,name,price,launchDate,active
+PEN-01,Ballpoint pen,1.250,2024-01-15,true
+PEN-03,,7,2024,maybe
+pen-01,Duplicate,1,,

@@ -1,0 +1,5 @@
+sku,name,price,launchDate,active,category
+PEN-01,Ballpoint pen,12.50,2024-01-15,true,Office
+PEN-02,Kurşun kalem,4.75,2024-03-01,evet,Office
+INK-01,Fountain pen ink,89.90,,yes,Office
+PAD-A5,Notebook A5,45,2023-11-20,1,Paper

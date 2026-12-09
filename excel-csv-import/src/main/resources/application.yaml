@@ -1,0 +1,27 @@
+spring:
+  application:
+    name: excel-csv-import
+  datasource:
+    url: jdbc:h2:mem:products
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: create-drop
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
+server:
+  tomcat:
+    # After refusing an upload Tomcat reads ("swallows") the rest of the body so it can still answer.
+    # Past this many bytes it closes the connection instead and the client sees a reset, not the 413.
+    max-swallow-size: 20MB
+
+product-import:
+  max-rows: 10000
+  max-columns: 50
+  max-cell-length: 4096
+  # all entries of an .xlsx together, inflated: the zip-bomb guard
+  max-unzipped: 50MB
+  max-errors: 200
