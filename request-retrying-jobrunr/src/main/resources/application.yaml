@@ -1,0 +1,53 @@
+spring:
+  application:
+    name: request-retrying-jobrunr
+  datasource:
+    # File based, so jobs waiting for a retry survive an application restart.
+    url: jdbc:h2:file:./data/retrydb
+    username: sa
+    password:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: update
+  h2:
+    console:
+      enabled: true
+
+server:
+  port: 8080
+
+# One block per external API. The fake APIs run inside this application (see fakeapi/).
+integrations:
+  payment:
+    base-url: http://localhost:${server.port}/fake/payment
+    connect-timeout: 2s
+    read-timeout: 3s
+    retries: 8      # money: try hard (~2.7 hours of backoff in total)
+  shipping:
+    base-url: http://localhost:${server.port}/fake/shipping
+    connect-timeout: 2s
+    read-timeout: 3s
+    retries: 5      # ~6 minutes
+  sms:
+    base-url: http://localhost:${server.port}/fake/sms
+    connect-timeout: 1s
+    read-timeout: 2s
+    retries: 3      # nice to have: give up after ~40 seconds
+
+jobrunr:
+  background-job-server:
+    enabled: true
+    worker-count: 4
+    # Retries are scheduled jobs: they start at the first poll after their backoff ends.
+    poll-interval-in-seconds: 5
+  jobs:
+    # Fallback only: every outbound job sets its own count from integrations.<api>.retries.
+    default-number-of-retries: 5
+    # Backoff before retry N is seed^N seconds: 3s, 9s, 27s, 81s, 243s, 729s, ...
+    retry-back-off-time-seed: 3
+  dashboard:
+    enabled: true
+    port: 8000
+  miscellaneous:
+    allow-anonymous-data-usage: false

@@ -18,13 +18,13 @@
         <outputRelativeToContentRoot value="true" />
         <processorPath useClasspath="false">
           <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.46/lombok-1.18.46.jar" />
-          <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.46/lombok-1.18.46.jar" />
         </processorPath>
         <module name="open-observe" />
         <module name="logto-basic-security" />
         <module name="er-one-to-one" />
         <module name="report-generation-light-task-with-scheduler" />
         <module name="java-email-sending" />
+        <module name="casdoor-basic-security" />
         <module name="swagger-openapi-docs" />
         <module name="jackson" />
         <module name="rest-api-integration" />
@@ -46,11 +46,21 @@
         <module name="otp-verification" />
         <module name="file-operations-io" />
       </profile>
+      <profile name="Annotation profile for request-retrying-jobrunr" enabled="true">
+        <sourceOutputDir name="target/generated-sources/annotations" />
+        <sourceTestOutputDir name="target/generated-test-sources/test-annotations" />
+        <outputRelativeToContentRoot value="true" />
+        <processorPath useClasspath="false">
+          <entry name="$MAVEN_REPOSITORY$/org/projectlombok/lombok/1.18.48/lombok-1.18.48.jar" />
+        </processorPath>
+        <module name="request-retrying-jobrunr" />
+      </profile>
     </annotationProcessing>
   </component>
   <component name="JavacSettings">
     <option name="ADDITIONAL_OPTIONS_OVERRIDE">
       <module name="caching" options="-parameters" />
+      <module name="casdoor-basic-security" options="-parameters" />
       <module name="dto-field-masker" options="-parameters" />
       <module name="emqx-logto-mqtt" options="-parameters" />
       <module name="entity-auditing" options="-parameters" />
@@ -73,6 +83,7 @@
       <module name="rate-limiting-bucket4j" options="-parameters" />
       <module name="report-generation-light-task-with-jobrunr" options="-parameters" />
       <module name="report-generation-light-task-with-scheduler" options="-parameters" />
+      <module name="request-retrying-jobrunr" options="-parameters" />
       <module name="resillience4j" options="-parameters" />
       <module name="rest-api-design" options="-parameters" />
       <module name="rest-api-integration" options="-parameters" />

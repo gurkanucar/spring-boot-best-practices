@@ -45,6 +45,7 @@ they stay here on purpose so they are not forgotten.
 | [`quartz-scheduler-shedlock`](quartz-scheduler-shedlock/) | Scheduled jobs with Quartz and ShedLock on several instances |
 | [`report-generation-light-task-with-scheduler`](report-generation-light-task-with-scheduler/) | Background report + email via a database task table, `@Scheduled` and ShedLock |
 | [`report-generation-light-task-with-jobrunr`](report-generation-light-task-with-jobrunr/) | The same report + email flow with JobRunr OSS |
+| [`request-retrying-jobrunr`](request-retrying-jobrunr/) | Retrying calls to several external APIs as JobRunr jobs: generic outbound requests, per-API retries, idempotency keys, chained steps |
 
 ---
 
@@ -225,7 +226,7 @@ they stay here on purpose so they are not forgotten.
 - [ ] Database-backed task queue: enqueue in the business transaction, claim, retry, recover → [demo](report-generation-light-task-with-scheduler/)
 - [ ] Job libraries: JobRunr, Quartz, db-scheduler → [demo](report-generation-light-task-with-jobrunr/)
 - [ ] Worker pools and concurrency limits
-- [ ] Retry with backoff and a maximum number of attempts, then a "dead" state
+- [ ] Retry with backoff and a maximum number of attempts, then a "dead" state → [JobRunr demo](request-retrying-jobrunr/)
 - [ ] Recovering stuck / crashed jobs
 - [ ] Idempotent job handlers
 - [ ] Job status tracking and dashboards

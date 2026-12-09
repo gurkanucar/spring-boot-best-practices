@@ -32,6 +32,8 @@
         <option value="$PROJECT_DIR$/jwt-auth-refresh-token-roles/pom.xml" />
         <option value="$PROJECT_DIR$/otp-verification/pom.xml" />
         <option value="$PROJECT_DIR$/open-observe/pom.xml" />
+        <option value="$PROJECT_DIR$/casdoor-basic-security/pom.xml" />
+        <option value="$PROJECT_DIR$/request-retrying-jobrunr/pom.xml" />
         <option value="$PROJECT_DIR$/emqx-logto-mqtt/pom.xml" />
       </list>
     </option>
