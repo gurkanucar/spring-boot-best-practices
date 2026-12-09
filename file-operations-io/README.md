@@ -96,9 +96,37 @@ Not covered (add them for production):
 - **Image re-encoding** to strip metadata or hidden payloads.
 - **Object storage** (S3) instead of local disk when running several instances.
 
+## Oversized uploads: 413, not a connection reset
+
+`spring.servlet.multipart.max-file-size` makes Spring reject a file over the limit with `413`.
+That answer only reaches the client if Tomcat first reads the rest of the request body: an
+HTTP/1.1 response cannot be sent while the client is still uploading on the same connection.
+Tomcat reads ("swallows") at most `server.tomcat.max-swallow-size` bytes of it, **2 MB by
+default**. A 5 MB file against a 1 KB limit leaves more than 2 MB unread, so Tomcat closes the
+connection and the client sees an error like
+
+```text
+java.io.IOException: chunked transfer encoding, state: READING_LENGTH
+```
+
+instead of the problem JSON - a browser shows "connection reset", not "file too large".
+
+```yaml
+server:
+  tomcat:
+    max-swallow-size: 20MB   # above max-request-size (11MB), still bounded
+```
+
+Above `max-request-size` means every upload the limits reject gets its `413`. Bounded means a
+client that sends 1 GB is still cut off after 20 MB instead of keeping the server reading; `-1`
+(unlimited) would give that up. `UploadSizeLimitTest.fileFarOverTheLimitGetsTheProblemNotAReset`
+reproduces the reset when the setting is removed.
+
 ## Configuration
 
 ```yaml
+server.tomcat.max-swallow-size: 20MB   # see "Oversized uploads" above
+
 file-storage:
   directory: ./uploads            # files stored as <uuid>
   max-file-size: 10MB             # also feeds spring.servlet.multipart.max-file-size
@@ -145,5 +173,7 @@ encoded in `Content-Disposition`, an EXE renamed to `.pdf`, HTML
 content, an extension that does not match the content, `shell.php.png`, no extension, path traversal
 in the name, an empty file, unknown id, delete, and no leftover file after a
 rejected upload.
-`UploadSizeLimitTest` sends a real HTTP request over the 1 KB test limit (`413`), because MockMvc
-skips the container's multipart size check.
+`UploadSizeLimitTest` sends real HTTP requests over the 1 KB test limit (`413`), because MockMvc
+skips the container's multipart size check: one just over it, and one 5 MB file - more than
+Tomcat's default 2 MB swallow size past the limit - that must still get the `413` problem body
+instead of a connection reset.
